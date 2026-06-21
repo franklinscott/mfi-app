@@ -1,0 +1,11 @@
+@echo off
+cd /d "%~dp0"
+set APP_HOST=0.0.0.0
+set APP_PORT=5000
+set APP_HTTPS=False
+set USE_WAITRESS=False
+echo Starting MicroFinance App for this computer and office LAN...
+echo Local:  http://127.0.0.1:5000
+echo Phones/PCs on same Wi-Fi: use this computer's IP address, port 5000.
+".venv\Scripts\python.exe" run.py
+pause

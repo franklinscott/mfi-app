@@ -1,0 +1,108 @@
+{% extends 'base.html' %}
+{% block title %}Loan Qualification{% endblock %}
+{% block page_title %}Loan Qualification: {{ g.name }}{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('collection', group_id=g.id) }}" class="btn btn-sm btn-outline-primary">
+  <i class="bi bi-table me-1"></i>Group Transaction
+</a>
+<a href="{{ url_for('group_view', id=g.id) }}" class="btn btn-sm btn-outline-secondary">Back</a>
+{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-3">
+  <div class="col-md-4">
+    <div class="card h-100">
+      <div class="card-body">
+        <div class="text-muted small">Loan Officer</div>
+        <div class="fw-bold">{{ g.officer_name }}</div>
+        <div class="text-muted small mt-2">Weekly Visit</div>
+        <div>{{ g.meeting_day_name }} {{ g.meeting_time or '' }}</div>
+        <div class="text-muted small">{{ g.meeting_place or 'No location recorded' }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="card h-100">
+      <div class="card-body">
+        <div class="text-muted small">Group Size Rule</div>
+        <div class="fw-bold fs-4 {% if active_count < min_members %}text-danger{% else %}text-success{% endif %}">
+          {{ active_count }}/{{ min_members }}
+        </div>
+        <div class="small text-muted">Normally {{ min_members }} active members are required; manager/admin may override with a reason.</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="card h-100">
+      <div class="card-body">
+        <div class="text-muted small">Qualified Members</div>
+        <div class="fw-bold fs-4 text-primary">{{ members | selectattr('eligible') | list | length }}</div>
+        <div class="small text-muted">Officer should recommend only members with good repayment character and no active arrears.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% if active_count < min_members %}
+<div class="alert alert-danger py-2">
+  <i class="bi bi-exclamation-triangle me-1"></i>
+  Group is below the normal {{ min_members }} member rule. A manager/admin override is required to disburse.
+</div>
+{% endif %}
+
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead class="table-light">
+        <tr>
+          <th class="ps-3">PB#</th>
+          <th>Member</th>
+          <th class="text-end">Days Registered</th>
+          <th class="text-end">Security Deposit</th>
+          <th class="text-end">Overdue</th>
+          <th class="text-end">Last Cycle</th>
+          <th>Status</th>
+          <th class="pe-3">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for m in members %}
+        <tr class="{% if m.eligible %}table-success{% else %}table-warning{% endif %}">
+          <td class="ps-3">{{ m.passbook_no }}</td>
+          <td>
+            <a href="{{ url_for('member_view', id=m.id) }}" class="text-decoration-none fw-semibold">{{ m.name }}</a>
+            <div class="text-muted small">{{ m.phone or '' }}</div>
+          </td>
+          <td class="text-end">{{ m.days_registered }}</td>
+          <td class="text-end">{{ m.security_balance | currency }}</td>
+          <td class="text-end {% if m.overdue_amount > 0 %}text-danger fw-semibold{% endif %}">
+            {{ m.overdue_amount | currency }}
+          </td>
+          <td class="text-end">{{ m.last_cycle }}</td>
+          <td>
+            {% if m.eligible %}
+            <span class="badge bg-success">Qualified</span>
+            {% else %}
+            <span class="badge bg-warning text-dark" title="{{ m.reason }}">Review</span>
+            {% endif %}
+            <div class="small text-muted">{{ m.reason }}</div>
+          </td>
+          <td class="pe-3">
+            {% if m.eligible %}
+            <a href="{{ url_for('loan_new', member_id=m.id) }}" class="btn btn-sm btn-primary">
+              Prepare Loan
+            </a>
+            {% else %}
+            <button class="btn btn-sm btn-outline-secondary" disabled>Blocked</button>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="text-center text-muted py-4">No active members in this group.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

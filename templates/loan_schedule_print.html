@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Repayment Card — Loan #{{ loan.id }}</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: Arial, sans-serif; font-size: 10pt; color: #000; background: #fff; }
+
+  .card-wrap {
+    width: 148mm; /* A5 width */
+    min-height: 210mm;
+    margin: 0 auto;
+    padding: 8mm 10mm;
+    border: 1px solid #ccc;
+  }
+
+  .header { text-align: center; border-bottom: 2px solid #000; padding-bottom: 4mm; margin-bottom: 4mm; }
+  .header h2 { font-size: 13pt; font-weight: bold; text-transform: uppercase; letter-spacing: .5px; }
+  .header p  { font-size: 9pt; color: #444; }
+
+  .title-bar {
+    background: #000; color: #fff;
+    text-align: center; font-size: 11pt; font-weight: bold;
+    padding: 2mm; margin-bottom: 4mm; letter-spacing: 1px;
+  }
+
+  .info-grid {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 1mm 4mm; margin-bottom: 4mm;
+  }
+  .info-item { display: flex; gap: 2mm; font-size: 9pt; }
+  .info-label { font-weight: bold; white-space: nowrap; min-width: 70px; }
+  .info-val   { color: #222; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 9pt; }
+  thead tr { background: #222; color: #fff; }
+  thead th { padding: 2mm 3mm; text-align: center; font-weight: bold; }
+  tbody tr:nth-child(even) { background: #f5f5f5; }
+  tbody td { padding: 1.5mm 3mm; border-bottom: 1px solid #ddd; }
+  td.no  { text-align: center; }
+  td.amt { text-align: right; font-family: 'Courier New', monospace; }
+  td.bal { text-align: right; font-family: 'Courier New', monospace; font-weight: bold; }
+  td.dt  { text-align: center; }
+  td.sig { border-bottom: 1px solid #aaa; padding-top: 1mm; }
+
+  .paid-row   { background: #d4edda !important; }
+  .partial-row { background: #fff3cd !important; }
+
+  .sig-section {
+    margin-top: 8mm; display: flex; justify-content: space-between;
+  }
+  .sig-block { width: 45%; text-align: center; font-size: 9pt; }
+  .sig-line  { border-top: 1px solid #000; margin-top: 10mm; padding-top: 1mm; }
+
+  .footer-note {
+    margin-top: 6mm; font-size: 8pt; color: #666;
+    border-top: 1px solid #ccc; padding-top: 2mm; text-align: center;
+  }
+
+  @media print {
+    body { margin: 0; }
+    .card-wrap { border: none; margin: 0; width: 100%; }
+    .no-print { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="no-print" style="padding:8px;text-align:center;background:#f0f0f0;margin-bottom:8px;">
+  <button onclick="window.print()" style="padding:6px 20px;cursor:pointer;">Print / Save as PDF</button>
+  &nbsp;
+  <button onclick="window.close()" style="padding:6px 20px;cursor:pointer;">Close</button>
+</div>
+
+<div class="card-wrap">
+
+  <div class="header">
+    <h2>Microfinance Institution</h2>
+    <p>Loan Repayment Schedule Card</p>
+  </div>
+
+  <div class="title-bar">LOAN REPAYMENT CARD</div>
+
+  <div class="info-grid">
+    <div class="info-item"><span class="info-label">Loan #:</span><span class="info-val">{{ loan.id }}</span></div>
+    <div class="info-item"><span class="info-label">Cycle:</span><span class="info-val">{{ loan.cycle }}</span></div>
+    <div class="info-item"><span class="info-label">Member:</span><span class="info-val">{{ loan.member_name }}</span></div>
+    <div class="info-item"><span class="info-label">Passbook:</span><span class="info-val">PB#{{ loan.passbook_no }}</span></div>
+    <div class="info-item"><span class="info-label">Group:</span><span class="info-val">{{ loan.group_name }}</span></div>
+    <div class="info-item"><span class="info-label">Officer:</span><span class="info-val">{{ loan.officer_name }}</span></div>
+    <div class="info-item"><span class="info-label">Program:</span><span class="info-val">{{ loan.program_name }}</span></div>
+    <div class="info-item"><span class="info-label">Disb. Date:</span><span class="info-val">{{ loan.disbursed_date | date_fmt }}</span></div>
+    <div class="info-item"><span class="info-label">Loan Amount:</span><span class="info-val">{{ loan.disbursed_amount | currency }}</span></div>
+    <div class="info-item"><span class="info-label">Interest:</span><span class="info-val">{{ loan.interest_rate }}% flat</span></div>
+    <div class="info-item"><span class="info-label">Installment:</span><span class="info-val">{{ loan.installment_amount | currency }}/wk</span></div>
+    {% if loan.laf_number %}<div class="info-item"><span class="info-label">LAF #:</span><span class="info-val">{{ loan.laf_number }}</span></div>{% endif %}
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th class="no">#</th>
+        <th>Due Date</th>
+        <th>Installment</th>
+        <th>Balance</th>
+        <th>Paid Date</th>
+        <th style="min-width:22mm">Signature</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% set total_sched = schedule | sum(attribute='installment_amount') | float %}
+      {% set ns = namespace(running=total_sched) %}
+      {% for s in schedule %}
+      {% set inst = s.installment_amount | float %}
+      {% set ns.running = ns.running - inst %}
+      <tr class="{% if s.status==1 %}paid-row{% elif s.status==2 %}partial-row{% endif %}">
+        <td class="no">{{ s.installment_no }}</td>
+        <td class="dt">{{ s.due_date | date_fmt }}</td>
+        <td class="amt">{{ inst | currency }}</td>
+        <td class="bal">{{ [ns.running, 0] | max | currency }}</td>
+        <td class="dt">{{ s.paid_date | date_fmt if s.paid_date else '' }}</td>
+        <td class="sig"></td>
+      </tr>
+      {% endfor %}
+      <tr style="background:#eee;font-weight:bold;">
+        <td colspan="2" style="text-align:right;padding-right:3mm;">TOTAL</td>
+        <td class="amt">{{ total_sched | currency }}</td>
+        <td class="bal">—</td>
+        <td colspan="2"></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="sig-section">
+    <div class="sig-block">
+      <div class="sig-line">Member Signature</div>
+    </div>
+    <div class="sig-block">
+      <div class="sig-line">Officer Signature</div>
+    </div>
+  </div>
+
+  <div class="footer-note">
+    Issued: {{ loan.disbursed_date | date_fmt }} &nbsp;|&nbsp;
+    Keep this card safe. Present at every meeting for collection.
+    {% if loan.outstanding > 0 %}Outstanding balance: {{ loan.outstanding | currency }}.{% endif %}
+  </div>
+
+</div><!-- end card-wrap -->
+
+<script>
+window.addEventListener('load', function() { window.print(); });
+</script>
+</body>
+</html>

@@ -1,0 +1,135 @@
+{% extends 'base.html' %}
+{% block title %}Loan Portfolio Aging Analysis{% endblock %}
+{% block page_title %}Loan Portfolio Aging Analysis{% endblock %}
+
+{% block content %}
+<form class="row g-2 mb-4 align-items-end" method="get">
+  <div class="col-auto">
+    <label class="form-label fw-semibold">As at Date</label>
+    <input type="date" name="date" class="form-control" value="{{ as_of }}">
+  </div>
+  <div class="col-auto"><button class="btn btn-primary">Generate</button></div>
+  <div class="col-auto ms-auto">
+    <a href="?date={{ as_of }}&fmt=xlsx" class="btn btn-outline-success btn-sm">
+      <i class="bi bi-file-earmark-excel me-1"></i>Excel
+    </a>
+  </div>
+</form>
+
+<!-- Aging Summary Table -->
+<div class="card mb-4">
+  <div class="card-header fw-semibold">Portfolio Aging Summary — As at {{ as_of }}</div>
+  <div class="card-body p-0">
+    <table class="table table-sm mb-0">
+      <thead class="table-dark">
+        <tr>
+          <th>Aging Bucket</th>
+          <th class="text-center">Loans</th>
+          <th class="text-end">Portfolio (GHS)</th>
+          <th class="text-end">% of Total</th>
+          <th class="text-end">Provision Rate</th>
+          <th class="text-end">Required Provision</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for b in buckets %}
+        {% set badge_class = 'success' if loop.index0 == 0 else
+                             'info'    if loop.index0 == 1 else
+                             'warning' if loop.index0 == 2 else
+                             'orange'  if loop.index0 == 3 else 'danger' %}
+        <tr class="{% if b.count > 0 and loop.index0 > 0 %}table-{% if loop.index0 >= 4 %}danger{% elif loop.index0 >= 2 %}warning{% endif %}{% endif %}">
+          <td class="fw-semibold">{{ b.label }}</td>
+          <td class="text-center">{{ b.count }}</td>
+          <td class="text-end">{{ b.amount | currency }}</td>
+          <td class="text-end text-muted">{{ b.pct }}%</td>
+          <td class="text-end">{{ (b.rate * 100) | int }}%</td>
+          <td class="text-end fw-bold {% if b.provision > 0 %}text-danger{% endif %}">
+            {{ b.provision | currency }}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr class="fw-bold table-secondary">
+          <td>TOTAL</td>
+          <td class="text-center">{{ buckets | sum(attribute='count') }}</td>
+          <td class="text-end">{{ total_portfolio | currency }}</td>
+          <td class="text-end">100%</td>
+          <td></td>
+          <td class="text-end text-danger">{{ total_provision | currency }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+
+<!-- PAR Chart placeholder (visual bar) -->
+<div class="card mb-4">
+  <div class="card-header fw-semibold">Portfolio Distribution</div>
+  <div class="card-body">
+    <div class="mb-1 small text-muted">Each bar = % of total portfolio</div>
+    {% for b in buckets %}
+    {% if b.pct > 0 %}
+    <div class="d-flex align-items-center mb-2">
+      <div style="width:160px" class="small">{{ b.label }}</div>
+      <div class="progress flex-grow-1" style="height:22px">
+        <div class="progress-bar
+          {% if loop.index0 == 0 %}bg-success
+          {% elif loop.index0 == 1 %}bg-info
+          {% elif loop.index0 <= 3 %}bg-warning
+          {% else %}bg-danger{% endif %}"
+          style="width:{{ b.pct }}%" role="progressbar">
+          {% if b.pct > 4 %}{{ b.pct }}%{% endif %}
+        </div>
+      </div>
+      <div class="ms-2 small fw-bold" style="width:80px">{{ b.amount | currency }}</div>
+    </div>
+    {% endif %}
+    {% endfor %}
+  </div>
+</div>
+
+<!-- Detail tables for overdue buckets -->
+{% for b in buckets %}
+{% if b.loans and loop.index0 > 0 %}
+<div class="card mb-3">
+  <div class="card-header fw-semibold
+    {% if loop.index0 >= 4 %}bg-danger text-white{% elif loop.index0 >= 2 %}bg-warning{% else %}bg-info text-white{% endif %}">
+    {{ b.label }} — {{ b.count }} loan(s), {{ b.amount | currency }}
+    (Provision {{ (b.rate*100)|int }}% = {{ b.provision | currency }})
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>Officer</th><th>Group</th><th>Member</th><th>Passbook</th>
+          <th class="text-end">Outstanding</th><th class="text-center">Days Overdue</th>
+          <th class="text-end">Provision</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in b.loans %}
+        <tr>
+          <td class="small">{{ r.officer_name }}</td>
+          <td class="small">{{ r.group_name }}</td>
+          <td><a href="{{ url_for('loan_detail', id=r.loan_id) }}" class="text-decoration-none">{{ r.member_name }}</a></td>
+          <td class="small text-muted">{{ r.passbook_no }}</td>
+          <td class="text-end">{{ r.outstanding | currency }}</td>
+          <td class="text-center">
+            <span class="badge bg-danger">{{ r.days_overdue }}</span>
+          </td>
+          <td class="text-end text-danger">{{ (r.outstanding * b.rate) | currency }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endfor %}
+
+<div class="alert alert-info small mt-3">
+  <strong>BoG Provision Rates:</strong>
+  Performing 1% | 1-30 days 10% | 31-60 days 25% | 61-90 days 50% | 91-180 days 75% | 181-365 days 100% | Over 365 days 100%
+</div>
+{% endblock %}

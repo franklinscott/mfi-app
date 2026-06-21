@@ -1,0 +1,46 @@
+{% extends 'base.html' %}
+{% block title %}New GL Account{% endblock %}
+{% block page_title %}New GL Account{% endblock %}
+
+{% block content %}
+<div class="row">
+  <div class="col-md-5">
+    <div class="card">
+      <div class="card-body">
+        <form method="post">
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Account Code <span class="text-danger">*</span></label>
+            <input name="code" type="text" class="form-control" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Account Name <span class="text-danger">*</span></label>
+            <input name="name" type="text" class="form-control" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Type <span class="text-danger">*</span></label>
+            <select name="type" class="form-select" required>
+              {% for t in ['ASSET','LIABILITY','EQUITY','INCOME','EXPENSE'] %}
+              <option>{{ t }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Parent Code</label>
+            <input name="parent_code" type="text" class="form-control" placeholder="Optional">
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Sort Order</label>
+            <input name="sort_order" type="number" class="form-control" value="0">
+          </div>
+          <div class="d-flex gap-2 mt-4">
+            <button type="submit" class="btn btn-primary">
+              <i class="bi bi-save me-1"></i>Save
+            </button>
+            <a href="{{ url_for('gl_accounts') }}" class="btn btn-secondary">Cancel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

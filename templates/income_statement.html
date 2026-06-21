@@ -1,0 +1,125 @@
+{% extends 'base.html' %}
+{% block title %}Income Statement{% endblock %}
+{% block page_title %}Income Statement{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap gap-2 align-items-end mb-3 no-print">
+  <form class="d-flex gap-2 align-items-end" method="get">
+    <div>
+      <label class="form-label small mb-1">From</label>
+      <input type="date" name="from" class="form-control form-control-sm" value="{{ from_date }}">
+    </div>
+    <div>
+      <label class="form-label small mb-1">To</label>
+      <input type="date" name="to" class="form-control form-control-sm" value="{{ to_date }}">
+    </div>
+    <button class="btn btn-sm btn-primary">Apply</button>
+  </form>
+  <button class="btn btn-sm btn-outline-secondary ms-auto" onclick="window.print()">
+    <i class="bi bi-printer me-1"></i>Print
+  </button>
+</div>
+
+<div class="card" style="max-width:720px;margin:0 auto;">
+  <div class="card-body">
+    <div class="text-center mb-4">
+      <h5 class="fw-bold mb-0">Income Statement</h5>
+      <div class="text-muted small">For the period {{ from_date }} to {{ to_date }}</div>
+      <div class="text-muted small">Bank of Ghana Microfinance Reporting Standard</div>
+    </div>
+
+    <!-- Revenue -->
+    <table class="table table-sm mb-0">
+      <thead>
+        <tr class="table-success">
+          <th colspan="2" class="fw-semibold">INCOME</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in revenue %}
+        {% if r.amount != 0 %}
+        <tr>
+          <td class="ps-3 text-muted small">{{ r.code }}</td>
+          <td>{{ r.name }}</td>
+          <td class="text-end">{{ r.amount | currency }}</td>
+        </tr>
+        {% endif %}
+        {% else %}
+        <tr><td colspan="3" class="text-muted text-center small">No revenue posted for period</td></tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr class="fw-semibold table-light">
+          <td colspan="2" class="ps-3">Total Income</td>
+          <td class="text-end">{{ total_revenue | currency }}</td>
+        </tr>
+      </tfoot>
+    </table>
+
+    <!-- Expenses -->
+    <table class="table table-sm mb-0 mt-3">
+      <thead>
+        <tr class="table-danger">
+          <th colspan="2" class="fw-semibold">EXPENSES</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for e in expenses %}
+        {% if e.amount != 0 %}
+        <tr>
+          <td class="ps-3 text-muted small">{{ e.code }}</td>
+          <td>{{ e.name }}</td>
+          <td class="text-end">{{ e.amount | currency }}</td>
+        </tr>
+        {% endif %}
+        {% else %}
+        <tr><td colspan="3" class="text-muted text-center small">No expenses posted for period</td></tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr class="fw-semibold table-light">
+          <td colspan="2" class="ps-3">Total Expenses</td>
+          <td class="text-end">{{ total_expenses | currency }}</td>
+        </tr>
+      </tfoot>
+    </table>
+
+    <!-- Net Income -->
+    <table class="table table-sm mb-0 mt-3">
+      <tbody>
+        <tr class="fw-bold {% if net_income >= 0 %}table-success{% else %}table-danger{% endif %}" style="font-size:1.05rem;">
+          <td colspan="2" class="ps-3">NET INCOME{% if net_income < 0 %} / (LOSS){% endif %}</td>
+          <td class="text-end">{{ net_income | currency }}</td>
+        </tr>
+      </tbody>
+    </table>
+
+    {% if net_income > 0 %}
+    <!-- Appropriation -->
+    <table class="table table-sm mb-0 mt-3">
+      <thead>
+        <tr class="table-warning">
+          <th colspan="3" class="fw-semibold">APPROPRIATION (BoG Requirement)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="ps-3 text-muted small">3002</td>
+          <td>Statutory Reserve Fund (10% of net income)</td>
+          <td class="text-end text-danger">( {{ stat_reserve | currency }} )</td>
+        </tr>
+        <tr class="fw-semibold table-light">
+          <td colspan="2" class="ps-3">Distributable Profit</td>
+          <td class="text-end">{{ distributable | currency }}</td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="text-muted small mt-2 mb-0">
+      <i class="bi bi-info-circle me-1"></i>
+      Per BoG Microfinance Policy (2011) s.6.4, a minimum of 10% of net profit must be transferred to the Statutory Reserve Fund before any distribution.
+    </p>
+    {% endif %}
+
+  </div>
+</div>
+{% endblock %}

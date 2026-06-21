@@ -1,0 +1,583 @@
+{% extends 'base.html' %}
+{% block title %}Import Data{% endblock %}
+{% block page_title %}Import Data{% endblock %}
+
+{% block head %}
+<style>
+.col-pill { display:inline-block; background:#e8f0fe; color:#1a56db;
+            border-radius:4px; padding:1px 7px; font-size:.78rem;
+            font-family:monospace; margin:2px; }
+.req-pill { background:#fde8e8; color:#c81e1e; }
+.tbl-chip { display:inline-block; background:#f0f0f0; border-radius:4px;
+            padding:2px 8px; font-size:.8rem; margin:2px; cursor:pointer; }
+.tbl-chip:hover { background:#e0e7ff; }
+</style>
+{% endblock %}
+
+{% block content %}
+
+<!-- Tabs -->
+<ul class="nav nav-tabs mb-3 no-print" id="importTabs">
+  <li class="nav-item">
+    <a class="nav-link active" href="#" data-tab="file">
+      <i class="bi bi-file-earmark-arrow-up me-1"></i>File Import
+    </a>
+  </li>
+  <li class="nav-item">
+    <a class="nav-link" href="#" data-tab="amms">
+      <i class="bi bi-database-gear me-1"></i>AMMS Direct Import
+    </a>
+  </li>
+  <li class="nav-item">
+    <a class="nav-link" href="#" data-tab="backup">
+      <i class="bi bi-archive me-1"></i>AMMS Backup (.001)
+    </a>
+  </li>
+</ul>
+
+<!-- ── FILE IMPORT TAB ────────────────────────────────────────────────────── -->
+<div id="tab-file">
+
+  <div class="row g-3">
+    <div class="col-md-5">
+      <div class="card">
+        <div class="card-header bg-white fw-semibold py-3">Upload File</div>
+        <div class="card-body">
+          <form method="post" action="{{ url_for('import_file') }}" enctype="multipart/form-data">
+            <div class="mb-3">
+              <label class="form-label fw-semibold">Entity Type <span class="text-danger">*</span></label>
+              <select name="entity" class="form-select" id="entitySelect" required>
+                <option value="">— Select —</option>
+                <option value="groups">Groups</option>
+                <option value="members">Members</option>
+                <option value="loans">Loans</option>
+                <option value="savings">Savings Accounts</option>
+              </select>
+              <div class="form-text">Import in order: Groups → Members → Loans → Savings</div>
+            </div>
+            <div class="mb-3">
+              <label class="form-label fw-semibold">File <span class="text-danger">*</span></label>
+              <input name="file" type="file" class="form-control" accept=".csv,.xlsx" required>
+              <div class="form-text">CSV or Excel .xlsx. Save old .xls files as .xlsx first.</div>
+            </div>
+            <button type="submit" name="dry_run" value="1" class="btn btn-outline-primary">
+              <i class="bi bi-shield-check me-1"></i>Validate Only
+            </button>
+            <button type="submit" class="btn btn-primary"
+                    onclick="return confirm('Import this file? Existing records (matched by name/national_id) will be skipped.')">
+              <i class="bi bi-cloud-arrow-up me-1"></i>Import
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-md-7">
+      <div class="card">
+        <div class="card-header bg-white fw-semibold py-3">Column Reference</div>
+        <div class="card-body" style="font-size:.85rem;">
+          <div class="accordion accordion-flush" id="colGuide">
+
+            <!-- Groups -->
+            <div class="accordion-item border-bottom">
+              <h6 class="accordion-header">
+                <button class="accordion-button collapsed py-2 fw-semibold" type="button"
+                        data-bs-toggle="collapse" data-bs-target="#cg-groups">Groups</button>
+              </h6>
+              <div id="cg-groups" class="accordion-collapse collapse">
+                <div class="accordion-body pt-1 pb-2">
+                  <span class="col-pill req-pill">name</span>
+                  <span class="col-pill">meeting_day</span>
+                  <span class="col-pill">formation_date</span>
+                  <span class="col-pill">officer_name</span>
+                  <div class="text-muted mt-1">
+                    <strong>meeting_day</strong>: Monday–Sunday or 1–7 &nbsp;
+                    <strong>formation_date</strong>: YYYY-MM-DD<br>
+                    <strong>officer_name</strong>: partial match to existing Program Officers
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Members -->
+            <div class="accordion-item border-bottom">
+              <h6 class="accordion-header">
+                <button class="accordion-button collapsed py-2 fw-semibold" type="button"
+                        data-bs-toggle="collapse" data-bs-target="#cg-members">Members</button>
+              </h6>
+              <div id="cg-members" class="accordion-collapse collapse">
+                <div class="accordion-body pt-1 pb-2">
+                  <span class="col-pill req-pill">name</span>
+                  <span class="col-pill req-pill">group_name</span>
+                  <span class="col-pill req-pill">admission_date</span>
+                  <span class="col-pill">national_id</span>
+                  <span class="col-pill">passbook_no</span>
+                  <span class="col-pill">father_name</span>
+                  <span class="col-pill">date_of_birth</span>
+                  <span class="col-pill">sex</span>
+                  <span class="col-pill">marital_status</span>
+                  <span class="col-pill">religion</span>
+                  <span class="col-pill">education</span>
+                  <span class="col-pill">profession</span>
+                  <span class="col-pill">phone</span>
+                  <span class="col-pill">address</span>
+                  <span class="col-pill">notes</span>
+                  <div class="text-muted mt-1">
+                    <strong class="text-danger">group_name</strong> must match an existing group (partial match ok).<br>
+                    <strong>national_id</strong> used to detect duplicates — if blank, name+group is used.
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Loans -->
+            <div class="accordion-item border-bottom">
+              <h6 class="accordion-header">
+                <button class="accordion-button collapsed py-2 fw-semibold" type="button"
+                        data-bs-toggle="collapse" data-bs-target="#cg-loans">Loans</button>
+              </h6>
+              <div id="cg-loans" class="accordion-collapse collapse">
+                <div class="accordion-body pt-1 pb-2">
+                  <span class="col-pill req-pill">member_national_id</span>
+                  <span class="col-pill req-pill">disbursed_date</span>
+                  <span class="col-pill req-pill">disbursed_amount</span>
+                  <span class="col-pill">member_passbook</span>
+                  <span class="col-pill">program_name</span>
+                  <span class="col-pill">cycle</span>
+                  <span class="col-pill">interest_rate</span>
+                  <span class="col-pill">outstanding</span>
+                  <span class="col-pill">status</span>
+                  <div class="text-muted mt-1">
+                    Use <strong>member_national_id</strong> or <strong>member_passbook</strong> to identify the member.<br>
+                    <strong>program_name</strong>: partial match; defaults to first active loan program.<br>
+                    <strong>status</strong>: 1=Active, 2=Closed (default 1).
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Savings -->
+            <div class="accordion-item">
+              <h6 class="accordion-header">
+                <button class="accordion-button collapsed py-2 fw-semibold" type="button"
+                        data-bs-toggle="collapse" data-bs-target="#cg-savings">Savings Accounts</button>
+              </h6>
+              <div id="cg-savings" class="accordion-collapse collapse">
+                <div class="accordion-body pt-1 pb-2">
+                  <span class="col-pill req-pill">member_national_id</span>
+                  <span class="col-pill req-pill">opened_date</span>
+                  <span class="col-pill">member_passbook</span>
+                  <span class="col-pill">program_name</span>
+                  <span class="col-pill">balance</span>
+                  <span class="col-pill">status</span>
+                  <div class="text-muted mt-1">
+                    Opening <strong>balance</strong> is recorded as a credit transaction.
+                  </div>
+                </div>
+              </div>
+            </div>
+
+          </div><!-- /accordion -->
+        </div>
+      </div>
+    </div>
+  </div><!-- /row -->
+
+</div><!-- /tab-file -->
+
+
+<!-- ── AMMS DIRECT IMPORT TAB ─────────────────────────────────────────────── -->
+<div id="tab-amms" style="display:none;">
+
+  <div class="row g-3">
+
+    <!-- Step 1: Connection -->
+    <div class="col-md-4">
+      <div class="card">
+        <div class="card-header bg-white fw-semibold py-3">
+          <span class="badge bg-primary me-1">1</span> Connect to AMMS Database
+        </div>
+        <div class="card-body">
+          <div class="mb-3">
+            <label class="form-label fw-semibold">SQL Server</label>
+            <input id="ammsServer" type="text" class="form-control" value="." placeholder="e.g. . or DESKTOP\SQLEXPRESS">
+            <div class="form-text">Use <code>.</code> for local default instance</div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Database Name</label>
+            <input id="ammsDbase" type="text" class="form-control" value="MMS">
+          </div>
+          <button type="button" class="btn btn-outline-primary" id="btnConnect">
+            <i class="bi bi-plug me-1"></i>Test &amp; Discover Tables
+          </button>
+          <div id="connectStatus" class="mt-2"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Step 2: Table mapping -->
+    <div class="col-md-8" id="ammsMappingCard" style="display:none;">
+      <div class="card">
+        <div class="card-header bg-white fw-semibold py-3">
+          <span class="badge bg-primary me-1">2</span> Map AMMS Tables
+        </div>
+        <div class="card-body">
+          <p class="text-muted small mb-3">
+            Tables auto-detected from the database are shown below. Select which AMMS table
+            corresponds to each entity — or leave blank to skip that entity.
+            Import runs in order: Groups → Members → Loans → Savings.
+          </p>
+          <form method="post" action="{{ url_for('import_amms_run') }}" id="ammsForm">
+            <input type="hidden" name="server" id="fServer">
+            <input type="hidden" name="database" id="fDatabase">
+
+            <table class="table table-sm mb-3">
+              <thead class="table-light">
+                <tr>
+                  <th style="width:160px">Entity</th>
+                  <th>AMMS Table</th>
+                  <th>Rows</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="fw-semibold">Groups</td>
+                  <td><select name="tbl_groups" id="sel_groups" class="form-select form-select-sm"><option value="">— skip —</option></select></td>
+                  <td id="rows_groups" class="text-muted small align-middle">—</td>
+                </tr>
+                <tr>
+                  <td class="fw-semibold">Members</td>
+                  <td><select name="tbl_members" id="sel_members" class="form-select form-select-sm"><option value="">— skip —</option></select></td>
+                  <td id="rows_members" class="text-muted small align-middle">—</td>
+                </tr>
+                <tr>
+                  <td class="fw-semibold">Loans</td>
+                  <td><select name="tbl_loans" id="sel_loans" class="form-select form-select-sm"><option value="">— skip —</option></select></td>
+                  <td id="rows_loans" class="text-muted small align-middle">—</td>
+                </tr>
+                <tr>
+                  <td class="fw-semibold text-muted" style="font-size:.82rem;">└ Loan Schedule</td>
+                  <td><select name="tbl_schedule" id="sel_schedule" class="form-select form-select-sm"><option value="">— skip —</option></select></td>
+                  <td id="rows_schedule" class="text-muted small align-middle">—</td>
+                </tr>
+                <tr>
+                  <td class="fw-semibold">Savings</td>
+                  <td><select name="tbl_savings" id="sel_savings" class="form-select form-select-sm"><option value="">— skip —</option></select></td>
+                  <td id="rows_savings" class="text-muted small align-middle">—</td>
+                </tr>
+              </tbody>
+            </table>
+
+            <div class="alert alert-warning py-2 small">
+              <i class="bi bi-exclamation-triangle me-1"></i>
+              This will insert records into the active database. Existing records matched by
+              <strong>name</strong> (groups) or <strong>national_id / member_id</strong> (members/loans/savings)
+              will be skipped.
+            </div>
+            <button type="submit" class="btn btn-success"
+                    onclick="return confirm('Run AMMS import now?')">
+              <i class="bi bi-cloud-arrow-down me-1"></i>Run Import
+            </button>
+          </form>
+        </div>
+      </div>
+
+      <!-- Discovered tables list -->
+      <div class="card mt-3">
+        <div class="card-header bg-white py-2 fw-semibold" style="font-size:.85rem;">
+          All Discovered Tables <span id="tblCount" class="text-muted fw-normal"></span>
+        </div>
+        <div class="card-body py-2" id="tblList" style="max-height:220px;overflow-y:auto;font-size:.82rem;"></div>
+      </div>
+    </div>
+
+  </div><!-- /row -->
+</div><!-- /tab-amms -->
+
+<!-- ── AMMS BACKUP TAB ─────────────────────────────────────────────────────── -->
+<div id="tab-backup" style="display:none;">
+  <div class="row g-3">
+
+    <!-- Step 1 -->
+    <div class="col-md-4">
+      <div class="card">
+        <div class="card-header bg-white fw-semibold py-3">
+          <span class="badge bg-primary me-1">1</span> Archive Details
+        </div>
+        <div class="card-body">
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Path to .001 file</label>
+            <input id="bkFilepath" type="text" class="form-control"
+                   placeholder="D:\backup\jan2026 exp\20260121125245_199_MMS_5.3.0.001">
+            <div class="form-text">Full path to the backup file on this server</div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Archive Password</label>
+            <input id="bkPassword" type="password" class="form-control" placeholder="Leave blank if none">
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Extract To</label>
+            <input id="bkExtractDir" type="text" class="form-control" value="D:\backup\extracted">
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Temp Database Name</label>
+            <input id="bkTempDb" type="text" class="form-control" value="MFI_temp_import">
+            <div class="form-text">Temporary SQL Server DB — will be deleted after import</div>
+          </div>
+          <button type="button" class="btn btn-outline-primary w-100" id="btnBkDiscover">
+            <i class="bi bi-box-arrow-in-down me-1"></i>Extract &amp; Restore — Discover Tables
+          </button>
+          <div id="bkDiscoverStatus" class="mt-2"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Step 2 -->
+    <div class="col-md-8" id="bkMappingCard" style="display:none;">
+      <div class="card">
+        <div class="card-header bg-white fw-semibold py-3">
+          <span class="badge bg-primary me-1">2</span> Map Tables &amp; Import
+        </div>
+        <div class="card-body">
+          <div class="alert alert-info py-2 small mb-3">
+            <i class="bi bi-info-circle me-1"></i>
+            Backup restored to temp database <strong id="bkTempDbLabel"></strong>.
+            Select which tables to import, then click Run Import.
+          </div>
+          <form method="post" action="{{ url_for('import_backup_run') }}" id="bkForm">
+            <input type="hidden" name="temp_db" id="fBkTempDb">
+            <table class="table table-sm mb-3">
+              <thead class="table-light">
+                <tr><th style="width:160px">Entity</th><th>Table</th><th>Rows</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="fw-semibold">Groups</td>
+                  <td><select name="tbl_groups" id="bk_sel_groups" class="form-select form-select-sm"><option value="">— skip —</option></select></td>
+                  <td id="bk_rows_groups" class="text-muted small align-middle">—</td>
+                </tr>
+                <tr>
+                  <td class="fw-semibold">Members</td>
+                  <td><select name="tbl_members" id="bk_sel_members" class="form-select form-select-sm"><option value="">— skip —</option></select></td>
+                  <td id="bk_rows_members" class="text-muted small align-middle">—</td>
+                </tr>
+                <tr>
+                  <td class="fw-semibold">Loans</td>
+                  <td><select name="tbl_loans" id="bk_sel_loans" class="form-select form-select-sm"><option value="">— skip —</option></select></td>
+                  <td id="bk_rows_loans" class="text-muted small align-middle">—</td>
+                </tr>
+                <tr>
+                  <td class="fw-semibold text-muted" style="font-size:.82rem;">└ Loan Schedule</td>
+                  <td><select name="tbl_schedule" id="bk_sel_schedule" class="form-select form-select-sm"><option value="">— skip —</option></select></td>
+                  <td id="bk_rows_schedule" class="text-muted small align-middle">—</td>
+                </tr>
+                <tr>
+                  <td class="fw-semibold">Savings</td>
+                  <td><select name="tbl_savings" id="bk_sel_savings" class="form-select form-select-sm"><option value="">— skip —</option></select></td>
+                  <td id="bk_rows_savings" class="text-muted small align-middle">—</td>
+                </tr>
+              </tbody>
+            </table>
+            <div class="alert alert-warning py-2 small">
+              <i class="bi bi-exclamation-triangle me-1"></i>
+              Existing records matched by name/national_id will be skipped.
+              The temp database is automatically dropped after import.
+            </div>
+            <button type="submit" class="btn btn-success"
+                    onclick="return confirm('Run import from backup now?')">
+              <i class="bi bi-cloud-arrow-down me-1"></i>Run Import
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+function addCsrf(fd) {
+  var meta = document.querySelector('meta[name="csrf-token"]');
+  if (meta && !fd.has('csrf_token')) fd.append('csrf_token', meta.getAttribute('content'));
+  return fd;
+}
+
+// Tab switching
+document.querySelectorAll('[data-tab]').forEach(function(a) {
+  a.addEventListener('click', function(e) {
+    e.preventDefault();
+    document.querySelectorAll('[data-tab]').forEach(x => x.classList.remove('active'));
+    this.classList.add('active');
+    var tab = this.dataset.tab;
+    document.getElementById('tab-file').style.display   = tab === 'file'   ? '' : 'none';
+    document.getElementById('tab-amms').style.display   = tab === 'amms'   ? '' : 'none';
+    document.getElementById('tab-backup').style.display = tab === 'backup' ? '' : 'none';
+  });
+});
+
+// AMMS connect
+document.getElementById('btnConnect').addEventListener('click', function() {
+  var server = document.getElementById('ammsServer').value.trim() || '.';
+  var db     = document.getElementById('ammsDbase').value.trim() || 'MMS';
+  var status = document.getElementById('connectStatus');
+  status.innerHTML = '<span class="text-muted"><span class="spinner-border spinner-border-sm me-1"></span>Connecting...</span>';
+  var fd = new FormData();
+  fd.append('server', server);
+  fd.append('database', db);
+  addCsrf(fd);
+  fetch('{{ url_for("import_amms_test") }}', {method:'POST', body:fd})
+    .then(r => r.json())
+    .then(function(data) {
+      if (!data.ok) {
+        status.innerHTML = '<div class="alert alert-danger py-1 small mt-1"><i class="bi bi-x-circle me-1"></i>' + data.error + '</div>';
+        return;
+      }
+      status.innerHTML = '<div class="alert alert-success py-1 small mt-1"><i class="bi bi-check-circle me-1"></i>Connected — ' + data.tables.length + ' tables found.</div>';
+      document.getElementById('fServer').value   = server;
+      document.getElementById('fDatabase').value = db;
+
+      // Build row count lookup
+      var rowMap = {};
+      data.tables.forEach(function(t) { rowMap[t.name] = t.rows; });
+
+      // Populate selects
+      var selIds = ['sel_groups','sel_members','sel_loans','sel_schedule','sel_savings'];
+      selIds.forEach(function(id) {
+        var sel = document.getElementById(id);
+        sel.innerHTML = '<option value="">— skip —</option>';
+        data.tables.forEach(function(t) {
+          var opt = document.createElement('option');
+          opt.value = t.name;
+          opt.textContent = t.name + ' (' + t.rows + ' rows)';
+          sel.appendChild(opt);
+        });
+      });
+
+      // Auto-select detected tables
+      var auto = data.auto || {};
+      var mapping = {
+        'sel_groups':   auto.groups,
+        'sel_members':  auto.members,
+        'sel_loans':    auto.loans,
+        'sel_schedule': auto.loan_schedule,
+        'sel_savings':  auto.savings,
+      };
+      var rowCells = {
+        'sel_groups':   'rows_groups',
+        'sel_members':  'rows_members',
+        'sel_loans':    'rows_loans',
+        'sel_schedule': 'rows_schedule',
+        'sel_savings':  'rows_savings',
+      };
+      Object.keys(mapping).forEach(function(selId) {
+        var tblName = mapping[selId];
+        if (tblName) {
+          document.getElementById(selId).value = tblName;
+          var cnt = rowMap[tblName];
+          document.getElementById(rowCells[selId]).textContent = cnt !== undefined ? cnt + ' rows' : '';
+        }
+      });
+
+      // Update row count cells on select change
+      selIds.forEach(function(id) {
+        document.getElementById(id).addEventListener('change', function() {
+          var cellId = rowCells[id];
+          var tbl = this.value;
+          document.getElementById(cellId).textContent = tbl ? (rowMap[tbl] + ' rows') : '—';
+        });
+      });
+
+      // Show all tables
+      document.getElementById('tblCount').textContent = '(' + data.tables.length + ')';
+      var html = '';
+      data.tables.forEach(function(t) {
+        html += '<span class="tbl-chip">' + t.name + ' <span class="text-muted">' + t.rows + '</span></span>';
+      });
+      document.getElementById('tblList').innerHTML = html;
+      document.getElementById('ammsMappingCard').style.display = '';
+    })
+    .catch(function(err) {
+      status.innerHTML = '<div class="alert alert-danger py-1 small mt-1">Request failed: ' + err + '</div>';
+    });
+});
+
+// ── Backup (.001) discover ─────────────────────────────────────────────────
+document.getElementById('btnBkDiscover').addEventListener('click', function() {
+  var status = document.getElementById('bkDiscoverStatus');
+  status.innerHTML = '<span class="text-muted"><span class="spinner-border spinner-border-sm me-1"></span>Extracting and restoring — this may take a few minutes...</span>';
+  document.getElementById('bkMappingCard').style.display = 'none';
+
+  var fd = new FormData();
+  fd.append('filepath',    document.getElementById('bkFilepath').value.trim());
+  fd.append('password',    document.getElementById('bkPassword').value);
+  fd.append('extract_dir', document.getElementById('bkExtractDir').value.trim());
+  fd.append('temp_db',     document.getElementById('bkTempDb').value.trim() || 'MFI_temp_import');
+  addCsrf(fd);
+
+  fetch('{{ url_for("import_backup_discover") }}', {method:'POST', body:fd})
+    .then(r => r.json())
+    .then(function(data) {
+      if (!data.ok) {
+        status.innerHTML = '<div class="alert alert-danger py-1 small mt-1"><i class="bi bi-x-circle me-1"></i>' + data.error + '</div>';
+        return;
+      }
+      status.innerHTML = '<div class="alert alert-success py-1 small mt-1"><i class="bi bi-check-circle me-1"></i>Restored <strong>' + data.bak_file + '</strong> — ' + data.tables.length + ' tables discovered.</div>';
+
+      document.getElementById('fBkTempDb').value    = data.temp_db;
+      document.getElementById('bkTempDbLabel').textContent = data.temp_db;
+
+      var rowMap = {};
+      data.tables.forEach(function(t) { rowMap[t.name] = t.rows; });
+
+      var selIds = ['bk_sel_groups','bk_sel_members','bk_sel_loans','bk_sel_schedule','bk_sel_savings'];
+      selIds.forEach(function(id) {
+        var sel = document.getElementById(id);
+        sel.innerHTML = '<option value="">— skip —</option>';
+        data.tables.forEach(function(t) {
+          var opt = document.createElement('option');
+          opt.value = t.name;
+          opt.textContent = t.name + ' (' + t.rows + ' rows)';
+          sel.appendChild(opt);
+        });
+      });
+
+      var auto = data.auto || {};
+      var mapping = {
+        'bk_sel_groups':   auto.groups,
+        'bk_sel_members':  auto.members,
+        'bk_sel_loans':    auto.loans,
+        'bk_sel_schedule': auto.loan_schedule,
+        'bk_sel_savings':  auto.savings,
+      };
+      var rowCells = {
+        'bk_sel_groups':   'bk_rows_groups',
+        'bk_sel_members':  'bk_rows_members',
+        'bk_sel_loans':    'bk_rows_loans',
+        'bk_sel_schedule': 'bk_rows_schedule',
+        'bk_sel_savings':  'bk_rows_savings',
+      };
+      Object.keys(mapping).forEach(function(selId) {
+        var tbl = mapping[selId];
+        if (tbl) {
+          document.getElementById(selId).value = tbl;
+          document.getElementById(rowCells[selId]).textContent = (rowMap[tbl] || '?') + ' rows';
+        }
+      });
+      selIds.forEach(function(id) {
+        document.getElementById(id).addEventListener('change', function() {
+          var cellId = rowCells[id];
+          document.getElementById(cellId).textContent = this.value ? ((rowMap[this.value] || '?') + ' rows') : '—';
+        });
+      });
+
+      document.getElementById('bkMappingCard').style.display = '';
+    })
+    .catch(function(err) {
+      status.innerHTML = '<div class="alert alert-danger py-1 small mt-1">Request failed: ' + err + '</div>';
+    });
+});
+</script>
+{% endblock %}

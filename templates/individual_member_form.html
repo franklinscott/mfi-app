@@ -1,0 +1,100 @@
+{% extends 'base.html' %}
+{% block title %}New Individual Member{% endblock %}
+{% block page_title %}Register Individual Member{% endblock %}
+
+{% block content %}
+<div class="row">
+  <div class="col-lg-6">
+    <div class="card">
+      <div class="card-body">
+        <form method="post">
+          <div class="row g-3">
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Passbook No</label>
+              <input name="passbook_no" type="number" class="form-control bg-light"
+                     value="{{ m.passbook_no if m else next_pno }}"
+                     {% if not m %}readonly title="Auto-assigned"{% endif %}>
+              {% if not m %}<small class="text-muted">Auto-assigned</small>{% endif %}
+            </div>
+            <div class="col-md-8">
+              <label class="form-label fw-semibold">Full Name <span class="text-danger">*</span></label>
+              <input name="name" type="text" class="form-control"
+                     value="{{ m.name if m else '' }}" required>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Father Name</label>
+              <input name="father_name" type="text" class="form-control"
+                     value="{{ m.father_name if m else '' }}">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">National ID <span class="text-danger">*</span></label>
+              <input name="national_id" type="text" class="form-control"
+                     value="{{ m.national_id if m else '' }}" required>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Date of Birth</label>
+              <input name="date_of_birth" type="date" class="form-control"
+                     value="{{ m.date_of_birth | date_fmt if m and m.date_of_birth else '' }}">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Sex</label>
+              <select name="sex" class="form-select">
+                <option {% if not m or m.sex=='Female' %}selected{% endif %}>Female</option>
+                <option {% if m and m.sex=='Male' %}selected{% endif %}>Male</option>
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Marital Status</label>
+              <select name="marital_status" class="form-select">
+                <option value="">—</option>
+                <option {% if m and m.marital_status=='Single' %}selected{% endif %}>Single</option>
+                <option {% if m and m.marital_status=='Married' %}selected{% endif %}>Married</option>
+                <option {% if m and m.marital_status=='Widowed' %}selected{% endif %}>Widowed</option>
+                <option {% if m and m.marital_status=='Divorced' %}selected{% endif %}>Divorced</option>
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Phone</label>
+              <input name="phone" type="text" class="form-control"
+                     value="{{ m.phone if m else '' }}">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Profession</label>
+              <input name="profession" type="text" class="form-control"
+                     value="{{ m.profession if m else '' }}">
+            </div>
+            <div class="col-12">
+              <label class="form-label fw-semibold">Address</label>
+              <input name="address" type="text" class="form-control"
+                     value="{{ m.address if m else '' }}">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Admission Date <span class="text-danger">*</span></label>
+              <input name="admission_date" type="date" class="form-control"
+                     value="{{ today }}" required>
+            </div>
+            <input type="hidden" name="notes" value="{{ m.notes if m else '' }}">
+            {% if not m %}
+            <div class="col-12"><hr class="my-1"><p class="fw-semibold mb-1 text-muted small">REGISTRATION FEES (leave 0 if not collected)</p></div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Passbook Fee</label>
+              <input name="passbook_fee" type="number" step="0.01" class="form-control" value="0" min="0">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Admission Fee</label>
+              <input name="admission_fee" type="number" step="0.01" class="form-control" value="0" min="0">
+            </div>
+            {% endif %}
+          </div>
+          <div class="d-flex gap-2 mt-4">
+            <button type="submit" class="btn btn-primary">
+              <i class="bi bi-save me-1"></i>Save
+            </button>
+            <a href="{{ url_for('individual_loan') }}" class="btn btn-secondary">Cancel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,82 @@
+{% extends 'base.html' %}
+{% block title %}Monthly Loan Report{% endblock %}
+{% block page_title %}Monthly Loan Summary{% endblock %}
+
+{% block topbar_actions %}
+<button onclick="window.print()" class="btn btn-sm btn-outline-secondary no-print">
+  <i class="bi bi-printer me-1"></i>Print
+</button>
+{% endblock %}
+
+{% block content %}
+<div class="card mb-3 no-print">
+  <div class="card-body py-2">
+    <form class="d-flex gap-2 align-items-end" method="get">
+      <div>
+        <label class="form-label mb-1 fw-semibold small">Month</label>
+        <select name="month" class="form-select form-select-sm">
+          {% for i, m in [(1,'Jan'),(2,'Feb'),(3,'Mar'),(4,'Apr'),(5,'May'),(6,'Jun'),(7,'Jul'),(8,'Aug'),(9,'Sep'),(10,'Oct'),(11,'Nov'),(12,'Dec')] %}
+          <option value="{{ i }}" {% if i==month %}selected{% endif %}>{{ m }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="form-label mb-1 fw-semibold small">Year</label>
+        <select name="year" class="form-select form-select-sm">
+          {% for y in years %}
+          <option value="{{ y }}" {% if y==year %}selected{% endif %}>{{ y }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button class="btn btn-sm btn-primary">Generate</button>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header bg-white py-3">
+    <strong>{{ months[month-1] }} {{ year }}</strong>
+    <span class="ms-3 text-muted small">{{ data | length }} loan(s)</span>
+  </div>
+  <div class="card-body p-0">
+    <table class="table table-hover mb-0">
+      <thead class="table-light">
+        <tr>
+          <th class="ps-3">Officer</th>
+          <th>Group</th>
+          <th>Member</th>
+          <th>Program</th>
+          <th>Disbursed</th>
+          <th class="text-end">Amount</th>
+          <th class="text-end">Outstanding</th>
+          <th class="text-end pe-3">Overdue</th>
+          <th class="pe-3">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in data %}
+        <tr {% if r.overdue_amount > 0 %}class="table-warning"{% endif %}>
+          <td class="ps-3">{{ r.officer_name }}</td>
+          <td>{{ r.group_name }}</td>
+          <td>{{ r.member_name }}</td>
+          <td>{{ r.program_name }}</td>
+          <td>{{ r.disbursed_date | date_fmt }}</td>
+          <td class="text-end">{{ r.disbursed_amount | currency }}</td>
+          <td class="text-end">{{ r.outstanding | currency }}</td>
+          <td class="text-end pe-3 {% if r.overdue_amount > 0 %}text-danger fw-semibold{% endif %}">
+            {{ r.overdue_amount | currency }}
+          </td>
+          <td class="pe-3">
+            <span class="badge {% if r.status==1 %}bg-success{% elif r.status==2 %}bg-secondary{% else %}bg-danger{% endif %}">
+              {{ {1:'Active',2:'Closed',3:'W/Off'}.get(r.status,'?') }}
+            </span>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="9" class="text-center text-muted py-3">No data for this period.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

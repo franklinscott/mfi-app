@@ -1,0 +1,202 @@
+{% extends 'base.html' %}
+{% block title %}Daily Profit{% endblock %}
+{% block page_title %}Daily Profit{% endblock %}
+
+{% block topbar_actions %}
+<button onclick="window.print()" class="btn btn-sm btn-outline-secondary no-print">
+  <i class="bi bi-printer me-1"></i>Print
+</button>
+{% endblock %}
+
+{% block content %}
+<div class="card mb-3 no-print">
+  <div class="card-body py-2">
+    <form class="row g-2 align-items-end" method="get">
+      <div class="col-auto">
+        <label class="form-label mb-1 fw-semibold small">Date</label>
+        <input name="date" type="date" class="form-control form-control-sm" value="{{ rdate }}">
+      </div>
+      <div class="col-auto">
+        <button class="btn btn-sm btn-primary">
+          <i class="bi bi-funnel me-1"></i>Apply
+        </button>
+      </div>
+      <div class="col-auto">
+        <a href="{{ url_for('report_daily_profit', date=today) }}" class="btn btn-sm btn-outline-secondary">Today</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-md-3 col-6">
+    <div class="card text-center h-100 border-success">
+      <div class="card-body py-3">
+        <div class="text-muted small">Posted Income</div>
+        <div class="fw-bold fs-4 text-success">{{ posted_income | currency }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3 col-6">
+    <div class="card text-center h-100 border-danger">
+      <div class="card-body py-3">
+        <div class="text-muted small">Posted Expenses</div>
+        <div class="fw-bold fs-4 text-danger">{{ posted_expense | currency }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3 col-6">
+    <div class="card text-center h-100 {% if posted_profit >= 0 %}border-primary{% else %}border-danger{% endif %}">
+      <div class="card-body py-3">
+        <div class="text-muted small">Posted Profit</div>
+        <div class="fw-bold fs-4 {% if posted_profit >= 0 %}text-primary{% else %}text-danger{% endif %}">
+          {{ posted_profit | currency }}
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3 col-6">
+    <div class="card text-center h-100 border-dark">
+      <div class="card-body py-3">
+        <div class="text-muted small">Net Cash Movement</div>
+        <div class="fw-bold fs-4 {% if cash.net_cash_in >= 0 %}text-dark{% else %}text-danger{% endif %}">
+          {{ cash.net_cash_in | currency }}
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="alert alert-info py-2 small">
+  <i class="bi bi-info-circle me-1"></i>
+  Profit is based on income less expenses. Loan principal recovered, savings deposits, security deposits and group fund collections are cash movements, not profit.
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header bg-white fw-semibold py-2">
+        Operational Profit Estimate
+      </div>
+      <div class="card-body p-0">
+        <table class="table table-sm mb-0">
+          <tbody>
+            <tr>
+              <td class="ps-3">Loan interest/service-charge earned from repayments</td>
+              <td class="text-end pe-3">{{ interest_income | currency }}</td>
+            </tr>
+            <tr>
+              <td class="ps-3">Fees collected</td>
+              <td class="text-end pe-3">{{ fee_income | currency }}</td>
+            </tr>
+            <tr class="table-light fw-semibold">
+              <td class="ps-3">Operational income</td>
+              <td class="text-end pe-3">{{ operational_income | currency }}</td>
+            </tr>
+            <tr>
+              <td class="ps-3">Posted expenses</td>
+              <td class="text-end pe-3 text-danger">{{ posted_expense | currency }}</td>
+            </tr>
+            <tr class="{% if operational_profit >= 0 %}table-success{% else %}table-danger{% endif %} fw-bold">
+              <td class="ps-3">Estimated daily profit</td>
+              <td class="text-end pe-3">{{ operational_profit | currency }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header bg-white fw-semibold py-2">
+        Cash Movement
+      </div>
+      <div class="card-body p-0">
+        <table class="table table-sm mb-0">
+          <tbody>
+            <tr><td class="ps-3">Loan repayments received</td><td class="text-end pe-3">{{ cash.loan_repayment | currency }}</td></tr>
+            <tr><td class="ps-3">Loan disbursements paid out</td><td class="text-end pe-3 text-danger">{{ cash.loan_disbursed | currency }}</td></tr>
+            <tr><td class="ps-3">Savings deposits</td><td class="text-end pe-3">{{ cash.savings_deposit | currency }}</td></tr>
+            <tr><td class="ps-3">Savings withdrawals</td><td class="text-end pe-3 text-danger">{{ cash.savings_withdrawal | currency }}</td></tr>
+            <tr><td class="ps-3">Group fund collected</td><td class="text-end pe-3">{{ cash.group_fund | currency }}</td></tr>
+            <tr class="table-light fw-bold"><td class="ps-3">Net cash movement</td><td class="text-end pe-3">{{ cash.net_cash_in | currency }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-4">
+    <div class="card h-100">
+      <div class="card-header bg-white fw-semibold py-2">Posted Income</div>
+      <div class="card-body p-0">
+        <table class="table table-sm mb-0">
+          <tbody>
+            {% for r in income_rows if r.amount %}
+            <tr>
+              <td class="ps-3 text-muted small">{{ r.code }}</td>
+              <td>{{ r.name }}</td>
+              <td class="text-end pe-3">{{ r.amount | currency }}</td>
+            </tr>
+            {% else %}
+            <tr><td class="text-center text-muted py-3">No income posted.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card h-100">
+      <div class="card-header bg-white fw-semibold py-2">Posted Expenses</div>
+      <div class="card-body p-0">
+        <table class="table table-sm mb-0">
+          <tbody>
+            {% for r in expense_rows if r.amount %}
+            <tr>
+              <td class="ps-3 text-muted small">{{ r.code }}</td>
+              <td>{{ r.name }}</td>
+              <td class="text-end pe-3">{{ r.amount | currency }}</td>
+            </tr>
+            {% else %}
+            <tr><td class="text-center text-muted py-3">No expenses posted.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card h-100">
+      <div class="card-header bg-white fw-semibold py-2">Loan Repayment Split</div>
+      <div class="card-body p-0">
+        <table class="table table-sm mb-0">
+          <thead class="table-light">
+            <tr>
+              <th class="ps-3">Type</th>
+              <th class="text-end">Principal</th>
+              <th class="text-end pe-3">Interest</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in loan_split_rows %}
+            <tr>
+              <td class="ps-3">{{ r.loan_type }}</td>
+              <td class="text-end">{{ r.principal_part | currency }}</td>
+              <td class="text-end pe-3">{{ r.interest_part | currency }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="3" class="text-center text-muted py-3">No loan repayment today.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

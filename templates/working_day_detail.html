@@ -1,0 +1,161 @@
+{% extends 'base.html' %}
+{% block title %}Day Summary — {{ wd.date | date_fmt }}{% endblock %}
+{% block page_title %}Day Summary — {{ wd.date | date_fmt }}{% endblock %}
+
+{% block topbar_actions %}
+<button onclick="window.print()" class="btn btn-sm btn-outline-secondary no-print">
+  <i class="bi bi-printer me-1"></i>Print
+</button>
+<a href="{{ url_for('working_day') }}" class="btn btn-sm btn-outline-secondary no-print">
+  <i class="bi bi-arrow-left me-1"></i>Back
+</a>
+{% endblock %}
+
+{% block content %}
+
+<!-- Header info + status -->
+<div class="row g-3 mb-4">
+  <div class="col-md-5">
+    <div class="card">
+      <div class="card-header fw-semibold py-3 {% if wd.status==1 %}bg-success text-white{% else %}bg-secondary text-white{% endif %}">
+        <i class="bi bi-calendar2-check me-1"></i>
+        {{ wd.date | date_fmt }} —
+        {% if wd.status == 1 %}<span class="badge bg-light text-success ms-1">Open</span>
+        {% else %}<span class="badge bg-light text-secondary ms-1">Closed</span>{% endif %}
+      </div>
+      <div class="card-body">
+        <table class="table table-sm table-borderless mb-0">
+          <tr><th style="width:110px">Opened by</th><td>{{ wd.opened_by or '—' }}</td></tr>
+          <tr><th>Opened at</th><td>{{ wd.opened_at or '—' }}</td></tr>
+          <tr><th>Closed by</th><td>{{ wd.closed_by or '—' }}</td></tr>
+          <tr><th>Closed at</th><td>{{ wd.closed_at or '—' }}</td></tr>
+          {% if wd.opened_at and wd.closed_at %}
+          <tr><th>Duration</th><td class="text-muted small">{{ wd.opened_at }} → {{ wd.closed_at }}</td></tr>
+          {% endif %}
+          {% if overdue_count > 0 %}
+          <tr><th>Overdue</th>
+            <td><span class="badge bg-warning text-dark">{{ overdue_count }} installment(s)</span></td>
+          </tr>
+          {% endif %}
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Summary cards -->
+  <div class="col-md-7">
+    <div class="row g-3">
+      <div class="col-6 col-lg-3">
+        <div class="card text-center border-primary h-100">
+          <div class="card-body py-3">
+            <div class="fw-bold fs-5 text-primary">{{ totals.collected | currency }}</div>
+            <div class="text-muted small">Loan Collected</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-lg-3">
+        <div class="card text-center border-danger h-100">
+          <div class="card-body py-3">
+            <div class="fw-bold fs-5 text-danger">{{ totals.disbursed | currency }}</div>
+            <div class="text-muted small">Disbursed</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-lg-3">
+        <div class="card text-center border-success h-100">
+          <div class="card-body py-3">
+            <div class="fw-bold fs-5 text-success">{{ totals.sav_dep | currency }}</div>
+            <div class="text-muted small">Savings Deposited</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-lg-3">
+        <div class="card text-center border-secondary h-100">
+          <div class="card-body py-3">
+            <div class="fw-bold fs-5">{{ totals.members_served }}</div>
+            <div class="text-muted small">Members Served</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Loan collections by group -->
+{% if loan_summary %}
+<div class="card mb-3">
+  <div class="card-header bg-white fw-semibold py-3">
+    <i class="bi bi-cash-coin text-primary me-1"></i>Loan Collections by Group
+  </div>
+  <div class="card-body p-0">
+    <table class="table table-hover mb-0">
+      <thead class="table-light">
+        <tr>
+          <th class="ps-3">Group</th>
+          <th>Officer</th>
+          <th class="text-end">Transactions</th>
+          <th class="text-end">Collected</th>
+          <th class="text-end pe-3">Disbursed</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in loan_summary %}
+        <tr>
+          <td class="ps-3 fw-semibold">{{ r.group_name }}</td>
+          <td class="text-muted">{{ r.officer_name }}</td>
+          <td class="text-center">{{ r.tx_count }}</td>
+          <td class="text-end text-success fw-semibold">{{ r.collected | currency }}</td>
+          <td class="text-end text-danger pe-3">{{ r.disbursed | currency if r.disbursed > 0 else '—' }}</td>
+        </tr>
+        {% endfor %}
+        <tr class="fw-bold table-secondary">
+          <td class="ps-3" colspan="3">TOTAL</td>
+          <td class="text-end text-success">{{ totals.collected | currency }}</td>
+          <td class="text-end text-danger pe-3">{{ totals.disbursed | currency if totals.disbursed > 0 else '—' }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<!-- Savings by group -->
+{% if sav_summary %}
+<div class="card mb-3">
+  <div class="card-header bg-white fw-semibold py-3">
+    <i class="bi bi-piggy-bank text-success me-1"></i>Savings Activity by Group
+  </div>
+  <div class="card-body p-0">
+    <table class="table table-hover mb-0">
+      <thead class="table-light">
+        <tr>
+          <th class="ps-3">Group</th>
+          <th class="text-end">Deposited</th>
+          <th class="text-end pe-3">Withdrawn</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in sav_summary %}
+        <tr>
+          <td class="ps-3">{{ r.group_name or 'Individual' }}</td>
+          <td class="text-end text-success">{{ r.deposited | currency if r.deposited > 0 else '—' }}</td>
+          <td class="text-end text-danger pe-3">{{ r.withdrawn | currency if r.withdrawn > 0 else '—' }}</td>
+        </tr>
+        {% endfor %}
+        <tr class="fw-bold table-secondary">
+          <td class="ps-3">TOTAL</td>
+          <td class="text-end text-success">{{ totals.sav_dep | currency }}</td>
+          <td class="text-end text-danger pe-3">{{ totals.sav_wd | currency if totals.sav_wd > 0 else '—' }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% if not loan_summary and not sav_summary %}
+<div class="alert alert-info">
+  <i class="bi bi-info-circle me-1"></i>No transactions were recorded for this working day.
+</div>
+{% endif %}
+{% endblock %}

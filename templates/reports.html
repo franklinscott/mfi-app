@@ -1,0 +1,252 @@
+{% extends 'base.html' %}
+{% block title %}Reports{% endblock %}
+{% block page_title %}Reports{% endblock %}
+
+{% block content %}
+<div class="row g-3">
+  <div class="col-md-4">
+    <a href="{{ url_for('report_daily_collection') }}" class="text-decoration-none">
+      <div class="card h-100" style="border-left:4px solid #4f8ef7;">
+        <div class="card-body">
+          <h6 class="fw-bold"><i class="bi bi-calendar-day me-2 text-primary"></i>Daily Collection</h6>
+          <p class="text-muted mb-0 small">Loan repayments and savings deposits collected on a specific day.</p>
+        </div>
+      </div>
+    </a>
+  </div>
+  <div class="col-md-4">
+    <a href="{{ url_for('report_monthly_loan') }}" class="text-decoration-none">
+      <div class="card h-100" style="border-left:4px solid #059669;">
+        <div class="card-body">
+          <h6 class="fw-bold"><i class="bi bi-calendar-month me-2 text-success"></i>Monthly Loan Summary</h6>
+          <p class="text-muted mb-0 small">Loan disbursements, collections, and outstanding by month.</p>
+        </div>
+      </div>
+    </a>
+  </div>
+  <div class="col-md-4">
+    <a href="{{ url_for('report_overdue') }}" class="text-decoration-none">
+      <div class="card h-100" style="border-left:4px solid #dc2626;">
+        <div class="card-body">
+          <h6 class="fw-bold"><i class="bi bi-exclamation-triangle me-2 text-danger"></i>Overdue Loans</h6>
+          <p class="text-muted mb-0 small">All loans with outstanding overdue installments.</p>
+        </div>
+      </div>
+    </a>
+  </div>
+  <div class="col-md-4">
+    <a href="{{ url_for('report_member_admission') }}" class="text-decoration-none">
+      <div class="card h-100" style="border-left:4px solid #7c3aed;">
+        <div class="card-body">
+          <h6 class="fw-bold"><i class="bi bi-person-plus me-2 text-purple"></i>Member Admission</h6>
+          <p class="text-muted mb-0 small">New members admitted within a date range.</p>
+        </div>
+      </div>
+    </a>
+  </div>
+  <div class="col-md-4">
+    <a href="{{ url_for('report_par') }}" class="text-decoration-none">
+      <div class="card h-100" style="border-left:4px solid #b45309;">
+        <div class="card-body">
+          <h6 class="fw-bold"><i class="bi bi-bar-chart-steps me-2" style="color:#b45309"></i>Portfolio at Risk (PAR)</h6>
+          <p class="text-muted mb-0 small">PAR 1–30, 31–60, 61–90, &gt;90 days overdue with loan-level detail.</p>
+        </div>
+      </div>
+    </a>
+  </div>
+  <div class="col-md-4">
+    <a href="{{ url_for('report_cash_collection') }}" class="text-decoration-none">
+      <div class="card h-100" style="border-left:4px solid #0891b2;">
+        <div class="card-body">
+          <h6 class="fw-bold"><i class="bi bi-cash-coin me-2" style="color:#0891b2"></i>Cash Collection Summary</h6>
+          <p class="text-muted mb-0 small">Actual cash collected (loans + savings + group fund) by group and date range.</p>
+        </div>
+      </div>
+    </a>
+  </div>
+  <div class="col-md-4">
+    <a href="{{ url_for('accounting_reconciliation') }}" class="text-decoration-none">
+      <div class="card h-100" style="border-left:4px solid #2563eb;">
+        <div class="card-body">
+          <h6 class="fw-bold"><i class="bi bi-check2-square me-2 text-primary"></i>Accounting Reconciliation</h6>
+          <p class="text-muted mb-0 small">Compare operational loan, savings, security deposit, group fund, and fee balances against GL.</p>
+        </div>
+      </div>
+    </a>
+  </div>
+  {% if session.role in ('admin','manager','accountant') %}
+  <div class="col-md-4">
+    <a href="{{ url_for('gl_posting_control') }}" class="text-decoration-none">
+      <div class="card h-100" style="border-left:4px solid #0f766e;">
+        <div class="card-body">
+          <h6 class="fw-bold"><i class="bi bi-clipboard-check me-2" style="color:#0f766e"></i>GL Posting Control</h6>
+          <p class="text-muted mb-0 small">Daily exception check for operational money transactions missing journal postings.</p>
+        </div>
+      </div>
+    </a>
+  </div>
+  {% endif %}
+  <div class="col-md-4">
+    <a href="{{ url_for('report_mcag') }}" class="text-decoration-none">
+      <div class="card h-100" style="border-left:4px solid #374151;">
+        <div class="card-body">
+          <h6 class="fw-bold"><i class="bi bi-graph-up-arrow me-2" style="color:#374151"></i>MCAG Performance Report</h6>
+          <p class="text-muted mb-0 small">Quarterly outreach, portfolio quality (PAR), loan activity and key performance ratios in MCAG format.</p>
+        </div>
+      </div>
+    </a>
+  </div>
+  <div class="col-md-4">
+    <a href="{{ url_for('report_transaction_summary') }}" class="text-decoration-none">
+      <div class="card h-100" style="border-left:4px solid #16a34a;">
+        <div class="card-body">
+          <h6 class="fw-bold"><i class="bi bi-list-columns-reverse me-2" style="color:#16a34a"></i>Daily Transaction Summary</h6>
+          <p class="text-muted mb-0 small">All disbursements, repayments, savings deposits, and withdrawals for a selected day.</p>
+        </div>
+      </div>
+    </a>
+  </div>
+  <div class="col-md-4">
+    <a href="{{ url_for('report_master_roll') }}" class="text-decoration-none">
+      <div class="card h-100" style="border-left:4px solid #0369a1;">
+        <div class="card-body">
+          <h6 class="fw-bold"><i class="bi bi-journal-text me-2" style="color:#0369a1"></i>Master Roll</h6>
+          <p class="text-muted mb-0 small">Field collection sheet per group — expected installments, security and savings for each member.</p>
+        </div>
+      </div>
+    </a>
+  </div>
+  <div class="col-md-4">
+    <a href="{{ url_for('report_top_sheet') }}" class="text-decoration-none">
+      <div class="card h-100" style="border-left:4px solid #6d28d9;">
+        <div class="card-body">
+          <h6 class="fw-bold"><i class="bi bi-table me-2" style="color:#6d28d9"></i>Top Sheet</h6>
+          <p class="text-muted mb-0 small">Branch-wide portfolio snapshot — members, active loans, outstanding, savings and overdue per group.</p>
+        </div>
+      </div>
+    </a>
+  </div>
+  <div class="col-md-4">
+    <a href="{{ url_for('report_closed_loans') }}" class="text-decoration-none">
+      <div class="card h-100" style="border-left:4px solid #047857;">
+        <div class="card-body">
+          <h6 class="fw-bold"><i class="bi bi-check-circle me-2" style="color:#047857"></i>Full Paid / Closed Loans</h6>
+          <p class="text-muted mb-0 small">Loans fully repaid and closed within a selected date range.</p>
+        </div>
+      </div>
+    </a>
+  </div>
+</div>
+
+<!-- Portfolio Quality & Risk -->
+<h6 class="fw-semibold text-muted mt-4 mb-3 text-uppercase" style="font-size:.7rem;letter-spacing:.08em;">
+  <i class="bi bi-shield-check me-1"></i>Portfolio Quality &amp; Risk
+</h6>
+<div class="row g-3 mb-2">
+  <div class="col-md-4">
+    <a href="{{ url_for('report_arrears') }}" class="text-decoration-none">
+      <div class="card h-100" style="border-left:4px solid #dc2626;">
+        <div class="card-body">
+          <h6 class="fw-bold"><i class="bi bi-clock-history me-2 text-danger"></i>Loans in Arrears</h6>
+          <p class="text-muted mb-0 small">Installment-level arrears by officer, with days overdue and arrears rate. Excel &amp; PDF export.</p>
+        </div>
+      </div>
+    </a>
+  </div>
+  <div class="col-md-4">
+    <a href="{{ url_for('report_aging') }}" class="text-decoration-none">
+      <div class="card h-100" style="border-left:4px solid #b45309;">
+        <div class="card-body">
+          <h6 class="fw-bold"><i class="bi bi-layers me-2" style="color:#b45309"></i>Aging Analysis</h6>
+          <p class="text-muted mb-0 small">7 BoG PAR buckets (1–30 to 365+ days) with required provision amounts and loan-level detail.</p>
+        </div>
+      </div>
+    </a>
+  </div>
+  <div class="col-md-4">
+    <a href="{{ url_for('report_callover') }}" class="text-decoration-none">
+      <div class="card h-100" style="border-left:4px solid #0369a1;">
+        <div class="card-body">
+          <h6 class="fw-bold"><i class="bi bi-people me-2" style="color:#0369a1"></i>Historic Call Over</h6>
+          <p class="text-muted mb-0 small">Group meeting collection register — who paid, who missed, partial payments, collection rate.</p>
+        </div>
+      </div>
+    </a>
+  </div>
+</div>
+
+{% if session.role in ('admin', 'manager', 'accountant') %}
+<!-- Management & Strategy -->
+<h6 class="fw-semibold text-muted mt-4 mb-3 text-uppercase" style="font-size:.7rem;letter-spacing:.08em;">
+  <i class="bi bi-graph-up-arrow me-1"></i>Management &amp; Strategy
+</h6>
+<div class="row g-3 mb-2">
+  <div class="col-md-4">
+    <a href="{{ url_for('report_daily_profit') }}" class="text-decoration-none">
+      <div class="card h-100" style="border-left:4px solid #0f766e;">
+        <div class="card-body">
+          <h6 class="fw-bold"><i class="bi bi-currency-exchange me-2" style="color:#0f766e"></i>Daily Profit</h6>
+          <p class="text-muted mb-0 small">Owner view of daily income, expenses, estimated profit, and cash movement.</p>
+        </div>
+      </div>
+    </a>
+  </div>
+  <div class="col-md-4">
+    <a href="{{ url_for('report_sustainability') }}" class="text-decoration-none">
+      <div class="card h-100" style="border-left:4px solid #059669;">
+        <div class="card-body">
+          <h6 class="fw-bold"><i class="bi bi-speedometer2 me-2 text-success"></i>Sustainability &amp; Profitability</h6>
+          <p class="text-muted mb-0 small">OSS, ROA, ROE, yield on portfolio, OER, cost per borrower, PAR30 — all key MFI performance ratios.</p>
+        </div>
+      </div>
+    </a>
+  </div>
+  <div class="col-md-4">
+    <a href="{{ url_for('report_alm') }}" class="text-decoration-none">
+      <div class="card h-100" style="border-left:4px solid #2563eb;">
+        <div class="card-body">
+          <h6 class="fw-bold"><i class="bi bi-bank me-2 text-primary"></i>Asset &amp; Liability Management</h6>
+          <p class="text-muted mb-0 small">GL-based balance composition, capital adequacy, liquidity ratio, loan-to-deposit, leverage.</p>
+        </div>
+      </div>
+    </a>
+  </div>
+</div>
+
+<h6 class="fw-semibold text-muted mt-4 mb-3 text-uppercase" style="font-size:.7rem;letter-spacing:.08em;">
+  <i class="bi bi-building me-1"></i>Financial Statements — BoG Compliant
+</h6>
+<div class="row g-3">
+  <div class="col-md-4">
+    <a href="{{ url_for('income_statement') }}" class="text-decoration-none">
+      <div class="card h-100" style="border-left:4px solid #059669;">
+        <div class="card-body">
+          <h6 class="fw-bold"><i class="bi bi-graph-up me-2 text-success"></i>Income Statement</h6>
+          <p class="text-muted mb-0 small">Revenue vs. expenses for a period. Net income, statutory reserve (10%), and distributable profit.</p>
+        </div>
+      </div>
+    </a>
+  </div>
+  <div class="col-md-4">
+    <a href="{{ url_for('balance_sheet') }}" class="text-decoration-none">
+      <div class="card h-100" style="border-left:4px solid #2563eb;">
+        <div class="card-body">
+          <h6 class="fw-bold"><i class="bi bi-layout-text-sidebar-reverse me-2 text-primary"></i>Balance Sheet</h6>
+          <p class="text-muted mb-0 small">Assets, liabilities, and equity as at a specific date. Includes current-year profit.</p>
+        </div>
+      </div>
+    </a>
+  </div>
+  <div class="col-md-4">
+    <a href="{{ url_for('loan_loss_provision') }}" class="text-decoration-none">
+      <div class="card h-100" style="border-left:4px solid #dc2626;">
+        <div class="card-body">
+          <h6 class="fw-bold"><i class="bi bi-shield-exclamation me-2 text-danger"></i>Loan Loss Provision</h6>
+          <p class="text-muted mb-0 small">BoG PAR buckets (1–30, 31–60, 61–90, &gt;90 days) with 10/25/50/100% provision rates.</p>
+        </div>
+      </div>
+    </a>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,292 @@
+{% extends 'base.html' %}
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+
+{% block content %}
+
+
+{% if officer_unlinked %}
+<div class="alert alert-danger">
+  <i class="bi bi-exclamation-triangle-fill me-2"></i>
+  <strong>Account not linked to a Program Officer record.</strong>
+  Your user account has role <em>Program Officer</em> but is not linked to any officer in the system.
+  Ask an administrator to go to <strong>Admin → Users → Edit</strong> your account and select the correct Program Officer.
+  Until then, the dashboard shows all data.
+</div>
+{% endif %}
+
+{% if is_officer and wd %}
+<!-- Officer work summary for today -->
+<div class="row g-3 mb-3">
+  <div class="col-12">
+    <div class="card" style="border-left:4px solid var(--accent,#4f8ef7);">
+      <div class="card-body py-2 px-3 d-flex flex-wrap gap-4 align-items-center">
+        <span class="fw-semibold text-primary"><i class="bi bi-person-badge me-1"></i>My Work Today</span>
+        <span><i class="bi bi-cash-coin text-success me-1"></i>Collected: <strong>{{ today_collected | currency }}</strong></span>
+        <span><i class="bi bi-receipt text-info me-1"></i>Transactions: <strong>{{ today_transactions }}</strong></span>
+        <span><i class="bi bi-calendar-check text-warning me-1"></i>Meeting Groups: <strong>{{ today_groups | length }}</strong>
+          &nbsp;
+          <span class="badge bg-success">{{ today_groups | selectattr('collected_today','eq',1) | list | length }} Done</span>
+          <span class="badge bg-warning text-dark">{{ today_groups | selectattr('collected_today','eq',0) | list | length }} Pending</span>
+        </span>
+      </div>
+    </div>
+  </div>
+</div>
+{% elif is_officer and not wd %}
+<div class="alert alert-warning py-2 mb-3">
+  <i class="bi bi-exclamation-triangle me-1"></i>No working day is open. Transactions are not available.
+</div>
+{% endif %}
+
+{% if owner_profit %}
+<div class="card mb-3" style="border-left:4px solid #0f766e;">
+  <div class="card-body py-2 px-3 d-flex flex-wrap gap-4 align-items-center">
+    <span class="fw-semibold" style="color:#0f766e">
+      <i class="bi bi-currency-exchange me-1"></i>Owner Profit Today
+    </span>
+    <span>Income: <strong class="text-success">{{ owner_profit.income | currency }}</strong></span>
+    <span>Expenses: <strong class="text-danger">{{ owner_profit.expense | currency }}</strong></span>
+    <span>Profit: <strong class="{% if owner_profit.profit >= 0 %}text-primary{% else %}text-danger{% endif %}">{{ owner_profit.profit | currency }}</strong></span>
+    <a href="{{ url_for('report_daily_profit', date=owner_profit.date) }}" class="btn btn-sm btn-outline-primary ms-auto no-print">
+      View Details
+    </a>
+  </div>
+</div>
+{% endif %}
+
+<!-- Stat cards -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-xl-2">
+    <div class="stat-card" style="background:linear-gradient(135deg,#4f8ef7,#2563eb)">
+      <div class="stat-value">{{ stats.members }}</div>
+      <div class="stat-label"><i class="bi bi-people me-1"></i>Active Members</div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-2">
+    <div class="stat-card" style="background:linear-gradient(135deg,#7c3aed,#5b21b6)">
+      <div class="stat-value">{{ stats.groups }}</div>
+      <div class="stat-label"><i class="bi bi-diagram-3 me-1"></i>Active Groups</div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-2">
+    <div class="stat-card" style="background:linear-gradient(135deg,#0891b2,#0e7490)">
+      <div class="stat-value">{{ stats.active_loans }}</div>
+      <div class="stat-label"><i class="bi bi-cash-stack me-1"></i>Active Loans</div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-2">
+    <div class="stat-card" style="background:linear-gradient(135deg,#059669,#047857)">
+      <div class="stat-value">{{ stats.portfolio | currency }}</div>
+      <div class="stat-label"><i class="bi bi-wallet2 me-1"></i>Loan Portfolio</div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-2">
+    <div class="stat-card" style="background:linear-gradient(135deg,#d97706,#b45309)">
+      <div class="stat-value">{{ stats.savings | currency }}</div>
+      <div class="stat-label"><i class="bi bi-piggy-bank me-1"></i>Total Savings</div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-2">
+    <div class="stat-card" style="background:linear-gradient(135deg,#dc2626,#b91c1c)">
+      <div class="stat-value">{{ stats.overdue | currency }}</div>
+      <div class="stat-label"><i class="bi bi-exclamation-triangle me-1"></i>Overdue</div>
+    </div>
+  </div>
+</div>
+
+{% if today_groups %}
+<div class="card mb-3">
+  <div class="card-header bg-white fw-semibold py-2 d-flex align-items-center gap-2">
+    <i class="bi bi-calendar-check text-primary"></i>
+    Today's Meeting Groups
+    <span class="badge bg-secondary ms-1">{{ today_groups | length }}</span>
+    <span class="badge bg-success ms-1">{{ today_groups | selectattr('collected_today','eq',1) | list | length }} done</span>
+    <span class="badge bg-warning text-dark ms-1">{{ today_groups | selectattr('collected_today','eq',0) | list | length }} pending</span>
+    <a href="{{ url_for('working_day') }}" class="btn btn-xs btn-outline-secondary ms-auto no-print"
+       style="font-size:.75rem;padding:2px 8px;">Full View</a>
+  </div>
+  <div class="card-body p-0">
+    <table class="table table-sm table-hover mb-0 align-middle">
+      <thead class="table-light">
+        <tr>
+          <th class="ps-3">Group</th>
+          <th>Officer</th>
+          <th class="text-end">Expected</th>
+          <th class="text-end">Collected</th>
+          <th style="min-width:100px">Progress</th>
+          <th class="no-print pe-3"></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for g in today_groups %}
+        <tr class="{% if g.collected_today and g.pct >= 99 %}table-success{% elif g.collected_today %}table-warning{% endif %}">
+          <td class="ps-3 fw-semibold">{{ g.name }}</td>
+          <td class="text-muted small">{{ g.officer_name }}</td>
+          <td class="text-end small">{{ g.expected_amt | currency }}</td>
+          <td class="text-end small fw-semibold">{{ g.collected_amt | currency }}</td>
+          <td>
+            <div class="progress" style="height:8px;">
+              <div class="progress-bar {% if g.pct >= 100 %}bg-success{% elif g.pct >= 75 %}bg-warning{% else %}bg-danger{% endif %}"
+                   style="width:{{ g.pct }}%"></div>
+            </div>
+            <small class="text-muted">{{ g.pct }}%</small>
+          </td>
+          <td class="no-print pe-3">
+            <a href="{{ url_for('collection', group_id=g.id) }}"
+               class="btn btn-xs {% if g.pct >= 99 %}btn-outline-success{% else %}btn-outline-primary{% endif %}"
+               style="font-size:.75rem;padding:2px 8px;">
+              {% if g.pct >= 99 %}<i class="bi bi-check"></i>{% else %}Sheet{% endif %}
+            </a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<div class="row g-3">
+  <!-- Disbursement chart -->
+  <div class="col-lg-4">
+    <div class="card h-100">
+      <div class="card-header bg-white py-3 fw-semibold">Disbursements {{ today[:4] }}</div>
+      <div class="card-body">
+        <canvas id="disburseChart" height="140"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- PAR trend chart -->
+  <div class="col-lg-3">
+    <div class="card h-100">
+      <div class="card-header bg-white py-3 fw-semibold d-flex justify-content-between align-items-center">
+        <span>Overdue Trend</span>
+        <small class="text-muted fw-normal">last 6 months</small>
+      </div>
+      <div class="card-body">
+        <canvas id="parChart" height="140"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Recent loans -->
+  <div class="col-lg-5">
+    <div class="card h-100">
+      <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+        <span class="fw-semibold">Recent Loans</span>
+        <a href="{{ url_for('loans') }}" class="btn btn-sm btn-outline-primary">View All</a>
+      </div>
+      <div class="card-body p-0">
+        <table class="table table-hover mb-0">
+          <thead class="table-light">
+            <tr>
+              <th class="ps-3">Member</th>
+              <th class="text-end">Amount</th>
+              <th class="text-end pe-3">Outstanding</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for l in recent_loans %}
+            <tr>
+              <td class="ps-3">
+                <a href="{{ url_for('loan_detail', id=l.id) }}" class="text-decoration-none">{{ l.member_name }}</a>
+                <div class="text-muted" style="font-size:.75rem;">{{ l.disbursed_date | date_fmt }}</div>
+              </td>
+              <td class="text-end">{{ l.disbursed_amount | currency }}</td>
+              <td class="text-end pe-3">{{ l.outstanding | currency }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="3" class="text-center text-muted py-3">No loans yet</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% if is_officer and overdue_members %}
+<div class="card mt-3">
+  <div class="card-header bg-white fw-semibold py-2 d-flex align-items-center gap-2">
+    <i class="bi bi-exclamation-triangle text-danger"></i>
+    My Overdue Members
+    <span class="badge bg-danger ms-1">{{ overdue_members | length }}</span>
+  </div>
+  <div class="card-body p-0">
+    <table class="table table-sm table-hover mb-0">
+      <thead class="table-light">
+        <tr>
+          <th class="ps-3">Member</th>
+          <th>Group</th>
+          <th class="text-end pe-3">Overdue Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for o in overdue_members %}
+        <tr>
+          <td class="ps-3">
+            <a href="{{ url_for('loan_detail', id=o.loan_id) }}" class="text-decoration-none">{{ o.member_name }}</a>
+          </td>
+          <td class="text-muted">{{ o.group_name }}</td>
+          <td class="text-end pe-3 text-danger fw-semibold">{{ o.overdue_amount | currency }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+<script>
+const monthLabels = {{ months_abbr | tojson }};
+const rawData = {{ chart_data }};
+const data = monthLabels.map((_, i) => rawData[i+1] || 0);
+new Chart(document.getElementById('disburseChart'), {
+  type: 'bar',
+  data: {
+    labels: monthLabels,
+    datasets: [{
+      label: 'Disbursed',
+      data: data,
+      backgroundColor: '#4f8ef7',
+      borderRadius: 5,
+    }]
+  },
+  options: {
+    plugins: { legend: { display: false } },
+    scales: { y: { beginAtZero: true, ticks: { callback: v => v.toLocaleString() } } }
+  }
+});
+
+const parLabels = {{ par_labels }};
+const parValues = {{ par_values }};
+if (parLabels.length) {
+  new Chart(document.getElementById('parChart'), {
+    type: 'line',
+    data: {
+      labels: parLabels,
+      datasets: [{
+        label: 'Overdue',
+        data: parValues,
+        borderColor: '#dc2626',
+        backgroundColor: 'rgba(220,38,38,.1)',
+        fill: true,
+        tension: 0.3,
+        pointRadius: 4,
+      }]
+    },
+    options: {
+      plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true, ticks: { callback: v => v.toLocaleString() } } }
+    }
+  });
+} else {
+  document.getElementById('parChart').parentElement.innerHTML =
+    '<p class="text-muted text-center pt-4 small">No overdue data yet.</p>';
+}
+</script>
+{% endblock %}

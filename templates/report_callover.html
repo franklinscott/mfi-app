@@ -1,0 +1,168 @@
+{% extends 'base.html' %}
+{% block title %}Call Over Report{% endblock %}
+{% block page_title %}Historic Call Over Report{% endblock %}
+
+{% block content %}
+<form class="row g-2 mb-4 align-items-end" method="get">
+  <div class="col-auto">
+    <label class="form-label fw-semibold">Group</label>
+    <select name="group_id" class="form-select" required>
+      <option value="">— Select Group —</option>
+      {% for g in groups_list %}
+      <option value="{{ g.id }}" {% if group_id == g.id %}selected{% endif %}>
+        {{ g.name }} ({{ g.officer_name }})
+      </option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-auto">
+    <label class="form-label fw-semibold">Meeting Date</label>
+    <input type="date" name="date" class="form-control" value="{{ rdate }}">
+  </div>
+  <div class="col-auto"><button class="btn btn-primary">View</button></div>
+  {% if data %}
+  <div class="col-auto ms-auto">
+    <a href="?group_id={{ group_id }}&date={{ rdate }}&fmt=xlsx"
+       class="btn btn-outline-success btn-sm">
+      <i class="bi bi-file-earmark-excel me-1"></i>Excel
+    </a>
+  </div>
+  {% endif %}
+</form>
+
+{% if group and data %}
+<!-- Group header -->
+<div class="card mb-4 border-primary">
+  <div class="card-body py-3">
+    <div class="row align-items-center">
+      <div class="col">
+        <h5 class="mb-0">{{ group.name }}</h5>
+        <div class="text-muted small">
+          Officer: <strong>{{ group.officer_name }}</strong> &nbsp;|&nbsp;
+          Meeting Date: <strong>{{ rdate }}</strong>
+        </div>
+      </div>
+      <div class="col-auto text-end">
+        <div class="small text-muted">Collection Rate</div>
+        <div class="fs-2 fw-bold
+          {% if summary.collection_rate >= 95 %}text-success
+          {% elif summary.collection_rate >= 80 %}text-warning
+          {% else %}text-danger{% endif %}">
+          {{ summary.collection_rate }}%
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Summary Cards -->
+<div class="row row-cols-2 row-cols-md-4 g-3 mb-4">
+  <div class="col"><div class="card text-center h-100">
+    <div class="card-body p-3">
+      <div class="text-muted small">Members Attended</div>
+      <div class="fs-3 fw-bold">{{ summary.total_members }}</div>
+    </div>
+  </div></div>
+  <div class="col"><div class="card text-center h-100">
+    <div class="card-body p-3">
+      <div class="text-muted small">Total Due</div>
+      <div class="fs-3 fw-bold">{{ summary.total_due | currency }}</div>
+    </div>
+  </div></div>
+  <div class="col"><div class="card text-center h-100">
+    <div class="card-body p-3">
+      <div class="text-muted small">Total Collected</div>
+      <div class="fs-3 fw-bold text-success">{{ summary.total_collected | currency }}</div>
+    </div>
+  </div></div>
+  <div class="col"><div class="card text-center h-100">
+    <div class="card-body p-3">
+      <div class="text-muted small">Shortfall</div>
+      <div class="fs-3 fw-bold {% if summary.total_shortfall > 0 %}text-danger{% else %}text-success{% endif %}">
+        {{ summary.total_shortfall | currency }}
+      </div>
+    </div>
+  </div></div>
+</div>
+
+<!-- Status badges -->
+<div class="d-flex gap-3 mb-3">
+  <span class="badge bg-success fs-6 py-2 px-3">
+    <i class="bi bi-check-circle me-1"></i>Paid: {{ summary.n_paid }}
+  </span>
+  <span class="badge bg-warning text-dark fs-6 py-2 px-3">
+    <i class="bi bi-dash-circle me-1"></i>Partial: {{ summary.n_partial }}
+  </span>
+  <span class="badge bg-danger fs-6 py-2 px-3">
+    <i class="bi bi-x-circle me-1"></i>Missed: {{ summary.n_missed }}
+  </span>
+</div>
+
+<!-- Member List -->
+<div class="table-responsive">
+  <table class="table table-sm table-hover align-middle">
+    <thead class="table-dark">
+      <tr>
+        <th>#</th>
+        <th>Passbook</th>
+        <th>Member Name</th>
+        <th>Loan #</th>
+        <th class="text-end">Outstanding</th>
+        <th class="text-end">Due Today</th>
+        <th class="text-end">Paid</th>
+        <th class="text-end">Shortfall</th>
+        <th class="text-center">Status</th>
+        <th>Pay Date</th>
+        <th class="text-end">Cum. Overdue</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in data %}
+      <tr class="{% if r.status_class == 'danger' %}table-danger{% elif r.status_class == 'warning' %}table-warning{% elif r.status_class == 'success' %}table-success{% endif %}">
+        <td class="text-muted small">{{ loop.index }}</td>
+        <td class="small">{{ r.passbook_no }}</td>
+        <td><a href="{{ url_for('loan_detail', id=r.loan_id) }}" class="text-decoration-none fw-semibold">
+          {{ r.member_name }}
+        </a></td>
+        <td class="small text-muted">#{{ r.loan_id }}</td>
+        <td class="text-end">{{ r.outstanding | currency }}</td>
+        <td class="text-end fw-semibold">{{ r.installment_due | currency }}</td>
+        <td class="text-end text-success">{{ r.paid_amount | currency }}</td>
+        <td class="text-end {% if r.shortfall > 0 %}text-danger fw-bold{% else %}text-muted{% endif %}">
+          {% if r.shortfall > 0 %}{{ r.shortfall | currency }}{% else %}—{% endif %}
+        </td>
+        <td class="text-center">
+          <span class="badge bg-{{ r.status_class }}">{{ r.status_label }}</span>
+        </td>
+        <td class="small">
+          {% if r.paid_date %}{{ r.paid_date | string | truncate(10, True, '') }}{% else %}—{% endif %}
+        </td>
+        <td class="text-end {% if r.overdue_amount > 0 %}text-danger{% else %}text-muted{% endif %}">
+          {% if r.overdue_amount > 0 %}{{ r.overdue_amount | currency }}{% else %}—{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot class="fw-bold table-secondary">
+      <tr>
+        <td colspan="5">TOTAL ({{ summary.total_members }} members)</td>
+        <td class="text-end">{{ summary.total_due | currency }}</td>
+        <td class="text-end text-success">{{ summary.total_collected | currency }}</td>
+        <td class="text-end text-danger">{{ summary.total_shortfall | currency }}</td>
+        <td class="text-center">{{ summary.collection_rate }}%</td>
+        <td colspan="2"></td>
+      </tr>
+    </tfoot>
+  </table>
+</div>
+
+{% elif group_id and not data %}
+<div class="alert alert-info">
+  <i class="bi bi-info-circle me-2"></i>No active loans found for this group on {{ rdate }}.
+</div>
+{% else %}
+<div class="alert alert-secondary">
+  <i class="bi bi-info-circle me-2"></i>Select a group and meeting date above to view the call over report.
+</div>
+{% endif %}
+{% endblock %}

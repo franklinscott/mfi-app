@@ -1,0 +1,240 @@
+{% extends 'base.html' %}
+{% block title %}Working Day{% endblock %}
+{% block page_title %}Working Day{% endblock %}
+
+{% block topbar_actions %}
+{% if not wd and session.role in ('admin', 'manager') %}
+<button class="btn btn-sm btn-success" data-bs-toggle="modal" data-bs-target="#openModal">
+  <i class="bi bi-calendar-plus me-1"></i>Open Day
+</button>
+{% endif %}
+{% endblock %}
+
+{% block content %}
+
+<!-- Current day status + summary cards -->
+<div class="row g-3 mb-4">
+  <div class="col-md-4">
+    <div class="card h-100">
+      <div class="card-header fw-semibold py-3 {% if wd %}bg-success text-white{% else %}bg-danger text-white{% endif %}">
+        <i class="bi bi-calendar2-check me-1"></i>Current Working Day
+      </div>
+      <div class="card-body">
+        {% if wd %}
+          <h4 class="mb-1">{{ wd.date | date_fmt }}</h4>
+          <p class="text-muted mb-3" style="font-size:.82rem;">
+            Opened by <strong>{{ wd.opened_by }}</strong> at {{ wd.opened_at }}
+          </p>
+          <div class="d-flex flex-wrap gap-2">
+            <a href="{{ url_for('overdue_report') }}" class="btn btn-warning btn-sm">
+              <i class="bi bi-exclamation-triangle me-1"></i>Overdue Report
+            </a>
+            {% if session.role in ('admin', 'manager') %}
+            <form method="post" action="{{ url_for('close_day') }}"
+                  onsubmit="return confirm('Close working day {{ wd.date }}? Make sure all overdue comments are saved first.')">
+              <button class="btn btn-danger btn-sm">
+                <i class="bi bi-lock me-1"></i>Close Day
+              </button>
+            </form>
+            {% endif %}
+          </div>
+        {% else %}
+          <p class="text-muted mb-3">No working day is currently open.</p>
+          {% if session.role in ('admin', 'manager') %}
+          <button class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#openModal">
+            <i class="bi bi-calendar-plus me-1"></i>Open Working Day
+          </button>
+          {% endif %}
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  {% if wd and day_totals %}
+  <div class="col-md-8">
+    <div class="row g-3 h-100">
+      <div class="col-6 col-lg-3">
+        <div class="card text-center h-100 border-primary">
+          <div class="card-body py-3">
+            <div class="fw-bold fs-5 text-primary">{{ day_totals.collected | currency }}</div>
+            <div class="text-muted small mt-1">Loan Collected</div>
+            <div class="text-muted" style="font-size:.75rem;">of {{ day_totals.expected | currency }}</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-lg-3">
+        <div class="card text-center h-100 border-success">
+          <div class="card-body py-3">
+            <div class="fw-bold fs-5 text-success">{{ day_totals.sav | currency }}</div>
+            <div class="text-muted small mt-1">Savings Collected</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-lg-3">
+        <div class="card text-center h-100 border-info">
+          <div class="card-body py-3">
+            <div class="fw-bold fs-5 text-info">{{ day_totals.done }} / {{ day_totals.groups }}</div>
+            <div class="text-muted small mt-1">Groups Done</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-lg-3">
+        <div class="card text-center h-100 {% if day_totals.pct >= 100 %}border-success{% elif day_totals.pct >= 75 %}border-warning{% else %}border-danger{% endif %}">
+          <div class="card-body py-3">
+            <div class="fw-bold fs-5 {% if day_totals.pct >= 100 %}text-success{% elif day_totals.pct >= 75 %}text-warning{% else %}text-danger{% endif %}">
+              {{ day_totals.pct }}%
+            </div>
+            <div class="text-muted small mt-1">Collection Rate</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+<!-- Today's group-by-group progress -->
+{% if wd and day_progress %}
+<div class="card mb-4">
+  <div class="card-header bg-white fw-semibold py-3 d-flex align-items-center gap-2">
+    <i class="bi bi-table text-primary"></i>Today's Collection Progress
+    <span class="badge bg-secondary ms-1">{{ day_progress | length }} group(s) meeting today</span>
+  </div>
+  <div class="card-body p-0">
+    <table class="table table-hover mb-0 align-middle">
+      <thead class="table-light">
+        <tr>
+          <th class="ps-3">Group</th>
+          <th>Officer</th>
+          <th class="text-end">Expected</th>
+          <th class="text-end">Collected</th>
+          <th class="text-end">Gap</th>
+          <th class="text-end">Savings</th>
+          <th style="min-width:120px">Progress</th>
+          <th class="no-print pe-3">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for g in day_progress %}
+        <tr class="{% if g.done %}table-success{% elif g.collected > 0 %}table-warning{% endif %}">
+          <td class="ps-3 fw-semibold">{{ g.group_name }}</td>
+          <td class="text-muted small">{{ g.officer_name }}</td>
+          <td class="text-end">{{ g.expected | currency }}</td>
+          <td class="text-end fw-semibold">{{ g.collected | currency }}</td>
+          <td class="text-end {% if g.gap > 0 %}text-danger{% else %}text-success{% endif %}">
+            {% if g.gap > 0 %}–{{ g.gap | currency }}{% else %}<i class="bi bi-check-circle"></i>{% endif %}
+          </td>
+          <td class="text-end text-success">{{ g.sav_collected | currency if g.sav_collected > 0 else '—' }}</td>
+          <td>
+            <div class="progress" style="height:10px;">
+              <div class="progress-bar {% if g.pct >= 100 %}bg-success{% elif g.pct >= 75 %}bg-warning{% else %}bg-danger{% endif %}"
+                   style="width:{{ g.pct }}%"></div>
+            </div>
+            <small class="text-muted">{{ g.pct }}%</small>
+          </td>
+          <td class="no-print pe-3">
+            <a href="{{ url_for('collection', group_id=g.id) }}"
+               class="btn btn-sm {% if g.done %}btn-outline-success{% else %}btn-outline-primary{% endif %}">
+              {% if g.done %}<i class="bi bi-check me-1"></i>Done{% else %}<i class="bi bi-table me-1"></i>Sheet{% endif %}
+            </a>
+          </td>
+        </tr>
+        {% endfor %}
+        <tr class="fw-semibold table-secondary">
+          <td class="ps-3">TOTAL</td>
+          <td></td>
+          <td class="text-end">{{ day_totals.expected | currency }}</td>
+          <td class="text-end">{{ day_totals.collected | currency }}</td>
+          <td class="text-end {% if day_totals.expected > day_totals.collected %}text-danger{% else %}text-success{% endif %}">
+            {% set gap = day_totals.expected - day_totals.collected %}
+            {% if gap > 0 %}–{{ gap | currency }}{% else %}<i class="bi bi-check-circle"></i>{% endif %}
+          </td>
+          <td class="text-end text-success">{{ day_totals.sav | currency }}</td>
+          <td colspan="2">
+            <div class="progress" style="height:10px;">
+              <div class="progress-bar {% if day_totals.pct >= 100 %}bg-success{% elif day_totals.pct >= 75 %}bg-warning{% else %}bg-danger{% endif %}"
+                   style="width:{{ day_totals.pct }}%"></div>
+            </div>
+            <small class="text-muted">{{ day_totals.pct }}%</small>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% elif wd %}
+<div class="alert alert-info mb-4">
+  <i class="bi bi-info-circle me-1"></i>No groups are scheduled to meet today.
+</div>
+{% endif %}
+
+<!-- History -->
+<div class="card">
+  <div class="card-header bg-white fw-semibold py-3">Recent Working Days</div>
+  <div class="card-body p-0">
+    <table class="table table-hover mb-0">
+      <thead class="table-light">
+        <tr>
+          <th class="ps-3">Date</th>
+          <th>Day</th>
+          <th>Opened By</th>
+          <th>Opened At</th>
+          <th>Closed By</th>
+          <th>Closed At</th>
+          <th class="pe-3">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for d in history %}
+        <tr style="cursor:pointer" onclick="window.location='{{ url_for('working_day_detail', id=d.id) }}'">
+          <td class="ps-3 fw-semibold">{{ d.date | date_fmt }}</td>
+          <td class="text-muted small">{{ ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][d.date.weekday()] }}</td>
+          <td>{{ d.opened_by or '—' }}</td>
+          <td class="text-muted small">{{ d.opened_at or '—' }}</td>
+          <td>{{ d.closed_by or '—' }}</td>
+          <td class="text-muted small">{{ d.closed_at or '—' }}</td>
+          <td class="pe-3">
+            {% if d.status == 1 %}
+              <span class="badge bg-success">Open</span>
+            {% else %}
+              <span class="badge bg-secondary">Closed</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="text-center text-muted py-3">No working days found</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Open Day Modal -->
+<div class="modal fade" id="openModal" tabindex="-1">
+  <div class="modal-dialog modal-sm">
+    <form method="post" action="{{ url_for('open_day') }}">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h6 class="modal-title fw-semibold">Open Working Day</h6>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <label class="form-label fw-semibold">Date</label>
+          <input name="date" type="date" class="form-control"
+                 value="{{ suggested_date }}" required>
+          {% if suggested_date != today %}
+          <div class="form-text text-warning mt-1">
+            <i class="bi bi-skip-forward-fill me-1"></i>
+            Today ({{ today }}) is a weekend/holiday — defaulting to next working day.
+          </div>
+          {% endif %}
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-success btn-sm">Open</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,126 @@
+{% extends 'base.html' %}
+{% block title %}Closed Loans{% endblock %}
+{% block page_title %}Full Paid / Closed Loans{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('report_closed_loans', **{'from': date_from, 'to': date_to, 'fmt': 'xlsx'}) }}"
+   class="btn btn-sm btn-outline-success no-print">
+  <i class="bi bi-file-earmark-excel me-1"></i>Excel
+</a>
+<button onclick="window.print()" class="btn btn-sm btn-outline-secondary no-print">
+  <i class="bi bi-printer me-1"></i>Print
+</button>
+{% endblock %}
+
+{% block content %}
+<form method="get" class="row g-2 mb-4 align-items-end no-print">
+  <div class="col-auto">
+    <label class="form-label fw-semibold mb-1">Disbursed From</label>
+    <input name="from" type="date" class="form-control" value="{{ date_from }}">
+  </div>
+  <div class="col-auto">
+    <label class="form-label fw-semibold mb-1">To</label>
+    <input name="to" type="date" class="form-control" value="{{ date_to }}">
+  </div>
+  <div class="col-auto">
+    <button class="btn btn-primary">View</button>
+  </div>
+</form>
+
+<!-- Summary -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-3">
+    <div class="card border-0 shadow-sm">
+      <div class="card-body py-2">
+        <div class="text-muted small">Loans Closed</div>
+        <div class="fs-5 fw-bold">{{ data | length }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card border-0 shadow-sm">
+      <div class="card-body py-2">
+        <div class="text-muted small">Total Disbursed</div>
+        <div class="fs-5 fw-bold text-primary">{{ total_disbursed | currency }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card border-0 shadow-sm">
+      <div class="card-body py-2">
+        <div class="text-muted small">Total Repaid</div>
+        <div class="fs-5 fw-bold text-success">{{ total_repaid | currency }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card border-0 shadow-sm">
+      <div class="card-body py-2">
+        <div class="text-muted small">Recovery Rate</div>
+        {% if total_disbursed %}
+        <div class="fs-5 fw-bold text-success">{{ "%.1f" % (total_repaid / total_disbursed * 100) }}%</div>
+        {% else %}
+        <div class="fs-5 fw-bold text-muted">—</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+    <span class="fw-semibold">Closed Loans — disbursed {{ date_from | date_fmt }} to {{ date_to | date_fmt }}</span>
+    <span class="badge bg-success">{{ data | length }} loan(s)</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm table-hover mb-0">
+      <thead class="table-light">
+        <tr>
+          <th class="ps-3">#</th>
+          <th>Group</th>
+          <th>Officer</th>
+          <th>Member</th>
+          <th>P/Book</th>
+          <th>Program</th>
+          <th class="text-center">Cycle</th>
+          <th>Disbursed</th>
+          <th class="text-end">Amount</th>
+          <th class="text-end">Repaid</th>
+          <th class="pe-3">Last Payment</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in data %}
+        <tr>
+          <td class="ps-3 text-muted">{{ loop.index }}</td>
+          <td>{{ r.group_name }}</td>
+          <td>{{ r.officer_name }}</td>
+          <td>{{ r.member_name }}</td>
+          <td>{{ r.passbook_no }}</td>
+          <td>{{ r.program_name }}</td>
+          <td class="text-center">{{ r.cycle }}</td>
+          <td>{{ r.disbursed_date | date_fmt }}</td>
+          <td class="text-end">{{ r.disbursed_amount | currency }}</td>
+          <td class="text-end text-success fw-semibold">{{ r.total_repaid | currency }}</td>
+          <td class="pe-3 text-muted small">
+            {{ r.last_payment_date | date_fmt if r.last_payment_date else '—' }}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="11" class="text-center text-muted py-3">No closed loans in this period.</td></tr>
+        {% endfor %}
+      </tbody>
+      {% if data %}
+      <tfoot class="table-light fw-bold">
+        <tr>
+          <td colspan="8" class="ps-3 text-end">TOTAL</td>
+          <td class="text-end">{{ total_disbursed | currency }}</td>
+          <td class="text-end text-success">{{ total_repaid | currency }}</td>
+          <td class="pe-3"></td>
+        </tr>
+      </tfoot>
+      {% endif %}
+    </table>
+  </div>
+</div>
+{% endblock %}

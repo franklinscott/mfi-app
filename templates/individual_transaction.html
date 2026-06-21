@@ -1,0 +1,297 @@
+{% extends 'base.html' %}
+{% block title %}Individual Transaction{% endblock %}
+{% block page_title %}Individual Transaction{% endblock %}
+
+{% block content %}
+
+<!-- Member search -->
+<div class="card mb-3">
+  <div class="card-body py-2">
+    <form class="d-flex gap-2 align-items-end" method="get">
+      <div>
+        <label class="form-label mb-1 fw-semibold small">Search Member</label>
+        <input name="q" type="text" class="form-control form-control-sm"
+               value="{{ q }}" placeholder="Passbook No or Name" style="min-width:220px;">
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm">
+        <i class="bi bi-search me-1"></i>Search
+      </button>
+      {% if q %}
+      <a href="{{ url_for('individual_transaction') }}" class="btn btn-outline-secondary btn-sm">Clear</a>
+      {% endif %}
+    </form>
+  </div>
+</div>
+
+{% if q and not member %}
+<div class="alert alert-warning">No active member found for "{{ q }}".</div>
+
+{% elif member %}
+
+<div class="row g-3">
+
+  <!-- Member + Loan summary -->
+  <div class="col-md-4">
+    <div class="card mb-3">
+      <div class="card-header bg-white fw-semibold py-2">
+        <i class="bi bi-person me-1"></i>{{ member.name }}
+        <span class="text-muted small ms-1">PB#{{ member.passbook_no }}</span>
+      </div>
+      <div class="card-body p-0">
+        <table class="table table-sm table-borderless mb-0 px-2">
+          <tr><th class="ps-3" style="width:120px">Group</th><td>{{ member.group_name }}</td></tr>
+          <tr><th class="ps-3">National ID</th><td>{{ member.national_id }}</td></tr>
+          {% if member.photo %}
+          <tr><td colspan="2" class="text-center py-2">
+            <img src="{{ url_for('static', filename='member_photos/' + member.photo) }}"
+                 style="height:80px;border-radius:6px;object-fit:cover;">
+          </td></tr>
+          {% endif %}
+        </table>
+      </div>
+    </div>
+
+    {% if loan %}
+    <div class="card mb-3">
+      <div class="card-header bg-white fw-semibold py-2">Active Loan</div>
+      <div class="card-body p-0">
+        <table class="table table-sm table-borderless mb-0">
+          <tr><th class="ps-3" style="width:120px">Program</th><td>{{ loan.program_name }}</td></tr>
+          <tr><th class="ps-3">Cycle</th><td>{{ loan.cycle }}</td></tr>
+          <tr><th class="ps-3">Frequency</th><td>{{ (loan.repayment_frequency or 'WEEKLY') | title }}</td></tr>
+          <tr><th class="ps-3">Loan Amount</th><td>{{ loan.disbursed_amount | currency }}</td></tr>
+          <tr><th class="ps-3">Installment</th><td><strong>{{ loan.installment_amount | currency }}</strong></td></tr>
+          <tr><th class="ps-3">Outstanding</th><td class="text-primary fw-semibold">{{ loan.outstanding | currency }}</td></tr>
+          <tr><th class="ps-3">Overdue</th>
+            <td class="{% if loan.overdue_amount > 0 %}text-danger fw-semibold{% endif %}">
+              {{ loan.overdue_amount | currency }}
+            </td>
+          </tr>
+        </table>
+      </div>
+    </div>
+
+    <!-- Payment form -->
+    {% if not wd %}
+    <div class="alert alert-warning py-2 small mb-2">
+      <i class="bi bi-exclamation-triangle me-1"></i>No working day is open. Transactions cannot be saved.
+    </div>
+    {% endif %}
+    <div class="card">
+      <div class="card-header bg-success text-white fw-semibold py-2">
+        <i class="bi bi-cash-coin me-1"></i>Record Payment
+      </div>
+      <div class="card-body">
+        <form method="post">
+          <input type="hidden" name="loan_id" value="{{ loan.id }}">
+          <input type="hidden" name="q" value="{{ q }}">
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Payment Date</label>
+            <input name="repay_date" type="date" class="form-control" value="{{ default_date }}">
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Amount <span class="text-danger">*</span></label>
+            <input name="amount" type="number" step="0.01" min="0.01" class="form-control"
+                   placeholder="{{ loan.installment_amount | currency }}" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Description</label>
+            <input name="description" type="text" class="form-control" value="Individual repayment">
+          </div>
+          <button type="submit" class="btn btn-success w-100">
+            <i class="bi bi-save me-1"></i>Save Payment
+          </button>
+        </form>
+      </div>
+    </div>
+
+    {% else %}
+    <div class="alert alert-info">This member has no active loan.</div>
+    {% endif %}
+
+    <!-- Savings accounts -->
+    {% for sa in savings_accts %}
+    <div class="card mb-3">
+      <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center">
+        <span class="fw-semibold"><i class="bi bi-piggy-bank me-1 text-warning"></i>{{ sa.program_name }}</span>
+        <span class="text-success fw-bold">{{ sa.balance | currency }}</span>
+      </div>
+      <div class="card-body pb-2 pt-2">
+        <form method="post">
+          <input type="hidden" name="action" value="savings">
+          <input type="hidden" name="savings_id" value="{{ sa.id }}">
+          <input type="hidden" name="q" value="{{ q }}">
+          <div class="row g-2 mb-2">
+            <div class="col">
+              <input name="sav_date" type="date" class="form-control form-control-sm"
+                     value="{{ default_date }}">
+            </div>
+            <div class="col-auto">
+              <select name="sav_type" class="form-select form-select-sm">
+                <option value="deposit">Deposit</option>
+                <option value="withdraw">Withdraw</option>
+              </select>
+            </div>
+          </div>
+          <div class="d-flex gap-1">
+            <input name="sav_amount" type="number" step="0.01" min="0.01"
+                   class="form-control form-control-sm" placeholder="Amount" required>
+            <button type="submit" class="btn btn-sm btn-outline-success" title="Save">
+              <i class="bi bi-save"></i>
+            </button>
+          </div>
+        </form>
+      </div>
+      {% set hist = sav_history.get(sa.id, []) %}
+      {% if hist %}
+      <div class="card-footer p-0" style="max-height:160px;overflow-y:auto;">
+        <table class="table table-sm mb-0" style="font-size:.78rem;">
+          <thead class="table-light sticky-top">
+            <tr>
+              <th class="ps-2">Date</th>
+              <th class="text-end">Debit</th>
+              <th class="text-end">Credit</th>
+              <th class="pe-2">By</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for h in hist %}
+            <tr>
+              <td class="ps-2">{{ h.trans_date | date_fmt }}</td>
+              <td class="text-end text-danger">{{ h.debit | currency if h.debit else '—' }}</td>
+              <td class="text-end text-success">{{ h.credit | currency if h.credit else '—' }}</td>
+              <td class="pe-2 text-muted">{{ h.created_by }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+    </div>
+    {% endfor %}
+    {% if not savings_accts and member %}
+    <div class="alert alert-secondary py-2 small">
+      <i class="bi bi-piggy-bank me-1"></i>No savings account.
+      {% if session.role in ('admin', 'manager') %}
+      <a href="{{ url_for('savings_new', member_id=member.id) }}">Open one</a>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Repayment schedule + transaction history -->
+  {% if loan %}
+  <div class="col-md-8">
+
+    <div class="card mb-3">
+      <div class="card-header bg-white fw-semibold py-2">Repayment Schedule</div>
+      <div class="card-body p-0">
+        <div style="max-height:300px;overflow-y:auto;">
+          <table class="table table-sm table-hover mb-0">
+            <thead class="table-light sticky-top">
+              <tr>
+                <th class="ps-3">#</th>
+                <th>Due Date</th>
+                <th class="text-end">Installment</th>
+                <th class="text-end">Paid</th>
+                <th class="text-end">Balance</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for s in schedule %}
+              <tr class="{% if s.status==1 %}table-success{% elif s.status==2 %}table-warning{% endif %}">
+                <td class="ps-3">{{ s.installment_no }}</td>
+                <td>{{ s.due_date | date_fmt }}</td>
+                <td class="text-end">{{ s.installment_amount | currency }}</td>
+                <td class="text-end">{{ s.paid_amount | currency }}</td>
+                <td class="text-end {% if (s.installment_amount - s.paid_amount) > 0 and s.status != 1 %}text-danger{% endif %}">
+                  {{ (s.installment_amount - s.paid_amount) | currency }}
+                </td>
+                <td>
+                  <span class="badge {% if s.status==1 %}bg-success{% elif s.status==2 %}bg-warning text-dark{% else %}bg-light text-dark border{% endif %}">
+                    {{ {0:'Pending',1:'Paid',2:'Partial'}.get(s.status,'?') }}
+                  </span>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="card mb-3">
+      <div class="card-header bg-white fw-semibold py-2">Transaction History</div>
+      <div class="card-body p-0">
+        <div style="max-height:250px;overflow-y:auto;">
+          <table class="table table-sm table-hover mb-0">
+            <thead class="table-light sticky-top">
+              <tr>
+                <th class="ps-3">Date</th>
+                <th class="text-end">Debit</th>
+                <th class="text-end">Credit</th>
+                <th>Description</th>
+                <th class="pe-3">By</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for t in transactions %}
+              <tr>
+                <td class="ps-3">{{ t.trans_date | date_fmt }}</td>
+                <td class="text-end">{{ t.debit | currency if t.debit else '—' }}</td>
+                <td class="text-end text-success">{{ t.credit | currency if t.credit else '—' }}</td>
+                <td>{{ t.description }}</td>
+                <td class="pe-3">{{ t.created_by }}</td>
+              </tr>
+              {% else %}
+              <tr><td colspan="5" class="text-center text-muted py-3">No transactions yet</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header bg-white fw-semibold py-2">Fee Transactions</div>
+      <div class="card-body p-0">
+        <table class="table table-sm table-hover mb-0">
+          <thead class="table-light">
+            <tr>
+              <th class="ps-3">Date</th>
+              <th>Type</th>
+              <th class="text-end pe-3">Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for f in fees %}
+            <tr>
+              <td class="ps-3">{{ f.trans_date | date_fmt }}</td>
+              <td>
+                {% set labels = {'PASSBOOK':'Passbook Fee','ADMISSION':'Admission Fee','LOAN_INSURANCE':'Loan Insurance'} %}
+                {{ labels.get(f.fee_type, f.fee_type) }}
+                {% if f.loan_id %}<span class="text-muted small ms-1">(Loan #{{ f.loan_id }})</span>{% endif %}
+              </td>
+              <td class="text-end pe-3">{{ f.amount | currency }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="3" class="text-center text-muted py-3">No fee transactions</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </div>
+  {% endif %}
+
+</div>
+
+{% else %}
+<div class="alert alert-secondary">
+  <i class="bi bi-search me-1"></i>Enter a passbook number or member name above to load their loan account.
+</div>
+{% endif %}
+
+{% endblock %}

@@ -1,0 +1,24 @@
+
+
+#Ignore vscode AI rules
+.github\instructions\codacy.instructions.md
+
+# Python/runtime
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# Local secrets
+.env
+companies/*/.env
+companies/*/.env.cloud
+companies/*/ADMIN_CREDENTIALS.txt
+
+# Runtime output
+logs/
+backups/
+
+# Uploaded/customer data
+static/member_photos/
+static/member_documents/

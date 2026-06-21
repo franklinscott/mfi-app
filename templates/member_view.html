@@ -1,0 +1,473 @@
+{% extends 'base.html' %}
+{% block title %}{{ m.name }}{% endblock %}
+{% block page_title %}Member: {{ m.name }}{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('member_statement', id=m.id) }}" class="btn btn-sm btn-outline-primary">
+  <i class="bi bi-journal-text me-1"></i>Passbook
+</a>
+{% if session.role in ('admin','manager') %}
+<a href="{{ url_for('member_documents', id=m.id) }}" class="btn btn-sm btn-outline-primary">
+  <i class="bi bi-folder2-open me-1"></i>Documents
+</a>
+<a href="{{ url_for('member_score', q=m.passbook_no) }}" class="btn btn-sm btn-outline-info">
+  <i class="bi bi-speedometer me-1"></i>Score
+</a>
+{% endif %}
+<a href="{{ url_for('member_edit', id=m.id) }}" class="btn btn-sm btn-outline-secondary">
+  <i class="bi bi-pencil me-1"></i>Edit
+</a>
+{% if m.status == 0 and session.role in ('admin','manager') %}
+<a href="{{ url_for('member_reactivate', id=m.id) }}" class="btn btn-sm btn-success">
+  <i class="bi bi-arrow-clockwise me-1"></i>Reactivate
+</a>
+{% endif %}
+{% if m.status == 1 %}
+<a href="{{ url_for('member_move', id=m.id) }}" class="btn btn-sm btn-outline-warning">
+  <i class="bi bi-arrow-left-right me-1"></i>Move Group
+</a>
+{% endif %}
+<a href="{{ url_for('members') }}" class="btn btn-sm btn-outline-secondary">Back</a>
+{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-4">
+
+  <!-- Photo panel -->
+  <div class="col-md-2 d-flex flex-column align-items-center gap-2">
+    <div class="border rounded overflow-hidden bg-light d-flex align-items-center justify-content-center"
+         style="width:140px;height:160px;">
+      {% if m.photo %}
+      <img src="{{ url_for('static', filename='member_photos/' + m.photo) }}"
+           style="width:140px;height:160px;object-fit:cover;">
+      {% else %}
+      <i class="bi bi-person-bounding-box text-secondary" style="font-size:4rem;"></i>
+      {% endif %}
+    </div>
+    {% if m.photo %}
+    <small class="text-success"><i class="bi bi-check-circle me-1"></i>Photo on file</small>
+    {% else %}
+    <small class="text-muted text-center" style="font-size:.75rem;">Photo captured at loan disbursement</small>
+    {% endif %}
+    <button type="button" class="btn btn-sm btn-outline-primary w-100" onclick="openCamera()">
+      <i class="bi bi-camera me-1"></i>{{ 'Retake Photo' if m.photo else 'Capture Photo' }}
+    </button>
+    <form method="post" action="{{ url_for('member_photo', id=m.id) }}" class="w-100" id="uploadPhotoForm">
+      <input type="hidden" name="photo_data" id="uploadPhotoData">
+      <label class="btn btn-sm btn-outline-secondary w-100 mb-0">
+        <i class="bi bi-upload me-1"></i>Upload Photo
+        <input type="file" accept="image/*" capture="user" style="display:none" onchange="uploadPhotoFile(this)">
+      </label>
+    </form>
+  </div>
+
+  <div class="col-md-5">
+    <div class="card">
+      <div class="card-header bg-white fw-semibold py-3">Personal Information</div>
+      <div class="card-body">
+        <table class="table table-sm table-borderless mb-0">
+          <tr><th style="width:140px">Passbook No</th><td><strong>{{ m.passbook_no }}</strong></td></tr>
+          <tr><th>Group</th><td>{{ m.group_name }}</td></tr>
+          <tr><th>National ID</th><td>{{ m.national_id }}</td></tr>
+          <tr><th>Father Name</th><td>{{ m.father_name or '—' }}</td></tr>
+          <tr><th>Date of Birth</th><td>{{ m.date_of_birth | date_fmt if m.date_of_birth else '—' }}</td></tr>
+          <tr><th>Sex</th><td>{{ m.sex }}</td></tr>
+          <tr><th>Marital Status</th><td>{{ m.marital_status or '—' }}</td></tr>
+          <tr><th>Religion</th><td>{{ m.religion or '—' }}</td></tr>
+          <tr><th>Education</th><td>{{ m.education or '—' }}</td></tr>
+          <tr><th>Profession</th><td>{{ m.profession or '—' }}</td></tr>
+          <tr><th>Phone</th><td>{{ m.phone or '—' }}</td></tr>
+          <tr><th>Address</th><td>{{ m.address or '—' }}</td></tr>
+          <tr><th>Admission</th><td>{{ m.admission_date | date_fmt }}</td></tr>
+          <tr><th>Status</th><td>
+            <span class="badge {% if m.status==1 %}bg-success{% else %}bg-secondary{% endif %}">
+              {{ 'Active' if m.status==1 else 'Closed' }}
+            </span>
+          </td></tr>
+          {% if m.notes %}<tr><th>Notes</th><td>{{ m.notes }}</td></tr>{% endif %}
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% if session.role in ('admin','manager') %}
+<div class="card mb-3">
+  <div class="card-header bg-white fw-semibold py-3">
+    <i class="bi bi-shield-check me-1 text-success"></i>Data Consent
+  </div>
+  <div class="card-body">
+    <div class="row g-3 align-items-end">
+      <div class="col-md-4">
+        <div class="text-muted small">Current Record</div>
+        {% if m.consent_date %}
+        <div class="fw-semibold">{{ m.consent_date | date_fmt }}</div>
+        <div class="text-muted small">Recorded by {{ m.consent_by or '-' }}</div>
+        {% else %}
+        <span class="badge bg-warning text-dark">Not recorded</span>
+        {% endif %}
+      </div>
+      <div class="col-md-8">
+        <form method="post" action="{{ url_for('member_consent', id=m.id) }}" class="row g-2 align-items-end">
+          <div class="col-md-4">
+            <label class="form-label fw-semibold">Consent Date</label>
+            <input name="consent_date" type="date" class="form-control" value="{{ m.consent_date or today }}">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Notes</label>
+            <input name="consent_notes" class="form-control" value="{{ m.consent_notes or '' }}" placeholder="Data use consent details">
+          </div>
+          <div class="col-md-2">
+            <button class="btn btn-success w-100">Save</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{% if status_history %}
+<div class="card mb-3">
+  <div class="card-header bg-white fw-semibold py-3">Membership History</div>
+  <div class="card-body p-0">
+    <table class="table table-sm table-hover mb-0">
+      <thead class="table-light">
+        <tr>
+          <th class="ps-3">Date</th>
+          <th>Action</th>
+          <th>From Group</th>
+          <th>To Group</th>
+          <th>Reason</th>
+          <th class="pe-3">By</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for h in status_history %}
+        <tr>
+          <td class="ps-3">{{ h.action_date | date_fmt }}</td>
+          <td>
+            {% if h.new_status == 1 %}
+            <span class="badge bg-success">Reactivated</span>
+            {% else %}
+            <span class="badge bg-secondary">Closed</span>
+            {% endif %}
+          </td>
+          <td>{{ h.group_from_name or '—' }}</td>
+          <td>{{ h.group_to_name or '—' }}</td>
+          <td>{{ h.reason or '—' }}</td>
+          <td class="pe-3">{{ h.created_by or '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<!-- Camera Modal -->
+<div class="modal fade" id="cameraModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h6 class="modal-title fw-semibold"><i class="bi bi-camera me-1"></i>Capture Member Photo</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" onclick="stopCamera()"></button>
+      </div>
+      <div class="modal-body text-center">
+        <video id="camVideo" autoplay playsinline style="width:100%;border-radius:8px;background:#000;"></video>
+        <canvas id="camCanvas" style="display:none;"></canvas>
+        <div id="camPreviewBox" style="display:none;">
+          <img id="camPreviewImg" style="width:100%;border-radius:8px;border:2px solid #198754;">
+        </div>
+        <div id="camError" class="alert alert-danger mt-2" style="display:none;"></div>
+      </div>
+      <div class="modal-footer justify-content-between">
+        <button type="button" class="btn btn-secondary" onclick="retakePhoto()" id="retakeBtn" style="display:none;">
+          <i class="bi bi-arrow-counterclockwise me-1"></i>Retake
+        </button>
+        <div class="d-flex gap-2">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" onclick="stopCamera()">Cancel</button>
+          <button type="button" class="btn btn-primary" id="snapBtn" onclick="snapPhoto()">
+            <i class="bi bi-camera me-1"></i>Capture
+          </button>
+          <form method="post" action="{{ url_for('member_photo', id=m.id) }}" id="photoForm" class="m-0">
+            <input type="hidden" name="photo_data" id="photoData">
+            <button type="submit" class="btn btn-success" id="savePhotoBtn" style="display:none;">
+              <i class="bi bi-save me-1"></i>Save Photo
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Loans -->
+<div class="card mb-3">
+  <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+    <span class="fw-semibold">Loan Accounts</span>
+    {% if session.role in ('admin', 'manager') %}
+    <a href="{{ url_for('loan_new') }}?member_id={{ m.id }}" class="btn btn-sm btn-primary">
+      <i class="bi bi-plus-lg me-1"></i>New Loan
+    </a>
+    {% endif %}
+  </div>
+  <div class="card-body p-0">
+    <table class="table table-hover mb-0">
+      <thead class="table-light">
+        <tr>
+          <th class="ps-3">#</th>
+          <th>Program</th>
+          <th>Cycle</th>
+          <th>Disbursed</th>
+          <th class="text-end">Amount</th>
+          <th class="text-end">Outstanding</th>
+          <th class="pe-3">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for l in loans %}
+        <tr>
+          <td class="ps-3"><a href="{{ url_for('loan_detail', id=l.id) }}" class="text-decoration-none">{{ l.id }}</a></td>
+          <td>{{ l.program_name }}</td>
+          <td>{{ l.cycle }}</td>
+          <td>{{ l.disbursed_date | date_fmt }}</td>
+          <td class="text-end">{{ l.disbursed_amount | currency }}</td>
+          <td class="text-end">{{ l.outstanding | currency }}</td>
+          <td class="pe-3">
+            <span class="badge {% if l.status==1 %}bg-success{% elif l.status==2 %}bg-secondary{% else %}bg-warning text-dark{% endif %}">
+              {{ {1:'Active',2:'Closed',3:'Written Off'}.get(l.status,'?') }}
+            </span>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="text-center text-muted py-3">No loans</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Fees -->
+<div class="card mb-3">
+  <div class="card-header bg-white fw-semibold py-3">Fee Transactions</div>
+  <div class="card-body p-0">
+    <table class="table table-hover mb-0">
+      <thead class="table-light">
+        <tr>
+          <th class="ps-3">Date</th>
+          <th>Type</th>
+          <th class="text-end pe-3">Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for f in fees %}
+        <tr>
+          <td class="ps-3">{{ f.trans_date | date_fmt }}</td>
+          <td>
+            {% set labels = {'PASSBOOK':'Passbook Fee','ADMISSION':'Admission Fee','LOAN_INSURANCE':'Loan Insurance'} %}
+            {{ labels.get(f.fee_type, f.fee_type) }}
+            {% if f.loan_id %}<span class="text-muted small ms-1">(Loan #{{ f.loan_id }})</span>{% endif %}
+          </td>
+          <td class="text-end pe-3">{{ f.amount | currency }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="3" class="text-center text-muted py-3">No fee transactions</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Savings -->
+<div class="card">
+  <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+    <span class="fw-semibold">Savings Accounts</span>
+    {% if session.role in ('admin', 'manager') %}
+    <a href="{{ url_for('savings_new') }}?member_id={{ m.id }}" class="btn btn-sm btn-success">
+      <i class="bi bi-plus-lg me-1"></i>New Account
+    </a>
+    {% endif %}
+  </div>
+  <div class="card-body p-0">
+    <table class="table table-hover mb-0">
+      <thead class="table-light">
+        <tr>
+          <th class="ps-3">#</th>
+          <th>Program</th>
+          <th>Opened</th>
+          <th class="text-end pe-3">Balance</th>
+          <th class="pe-3">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in savings %}
+        <tr>
+          <td class="ps-3"><a href="{{ url_for('savings_detail', id=s.id) }}" class="text-decoration-none">{{ s.id }}</a></td>
+          <td>{{ s.program_name }}</td>
+          <td>{{ s.opened_date | date_fmt }}</td>
+          <td class="text-end pe-3 fw-semibold">{{ s.balance | currency }}</td>
+          <td class="pe-3">
+            <span class="badge {% if s.status==1 %}bg-success{% else %}bg-secondary{% endif %}">
+              {{ 'Active' if s.status==1 else 'Closed' }}
+            </span>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center text-muted py-3">No savings accounts</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% block scripts %}
+<script>
+let camStream = null;
+
+function cameraHelpMessage() {
+  const host = window.location.hostname;
+  const local = ['localhost', '127.0.0.1', '::1'].includes(host);
+  if (!window.isSecureContext && !local) {
+    return 'Camera is blocked because this page is not HTTPS. Open the app on this computer as http://127.0.0.1:5000, or start HTTPS mode for other devices.';
+  }
+  return 'Camera is blocked or unavailable. Check browser camera permission, Windows camera privacy settings, or use Upload Photo instead.';
+}
+
+function openCamera() {
+  document.getElementById('camError').style.display = 'none';
+  document.getElementById('camPreviewBox').style.display = 'none';
+  document.getElementById('camVideo').style.display = 'block';
+  document.getElementById('snapBtn').style.display = 'inline-block';
+  document.getElementById('retakeBtn').style.display = 'none';
+  document.getElementById('savePhotoBtn').style.display = 'none';
+  document.getElementById('snapBtn').disabled = true;
+
+  const modal = new bootstrap.Modal(document.getElementById('cameraModal'));
+  document.getElementById('cameraModal').addEventListener('shown.bs.modal', function startCam() {
+    this.removeEventListener('shown.bs.modal', startCam);
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      document.getElementById('camError').textContent = cameraHelpMessage();
+      document.getElementById('camError').style.display = 'block';
+      document.getElementById('camVideo').style.display = 'none';
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+      audio: false
+    }).then(s => {
+      camStream = s;
+      const v = document.getElementById('camVideo');
+      v.srcObject = s;
+      v.onloadedmetadata = function() {
+        v.play().catch(() => {});
+        document.getElementById('snapBtn').disabled = false;
+      };
+    }).catch(err => {
+      document.getElementById('camError').textContent = 'Camera not available: ' + err.message;
+      document.getElementById('camError').style.display = 'block';
+      document.getElementById('camVideo').style.display = 'none';
+    });
+  });
+  modal.show();
+}
+
+function stopCamera() {
+  if (camStream) {
+    camStream.getTracks().forEach(t => t.stop());
+    camStream = null;
+  }
+}
+
+function snapPhoto() {
+  const video = document.getElementById('camVideo');
+  const canvas = document.getElementById('camCanvas');
+  if (!video.videoWidth || !video.videoHeight) {
+    document.getElementById('camError').textContent = 'Camera is still starting. Wait one second and try again.';
+    document.getElementById('camError').style.display = 'block';
+    return;
+  }
+  const maxSide = 900;
+  const scale = Math.min(1, maxSide / Math.max(video.videoWidth || 480, video.videoHeight || 360));
+  canvas.width = Math.round((video.videoWidth || 480) * scale);
+  canvas.height = Math.round((video.videoHeight || 360) * scale);
+  canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+  stopCamera();
+  document.getElementById('photoData').value = dataUrl;
+  document.getElementById('camPreviewImg').src = dataUrl;
+  document.getElementById('camPreviewBox').style.display = 'block';
+  document.getElementById('camVideo').style.display = 'none';
+  document.getElementById('snapBtn').style.display = 'none';
+  document.getElementById('retakeBtn').style.display = 'inline-block';
+  document.getElementById('savePhotoBtn').style.display = 'inline-block';
+}
+
+function retakePhoto() {
+  document.getElementById('photoData').value = '';
+  document.getElementById('camPreviewBox').style.display = 'none';
+  document.getElementById('camVideo').style.display = 'block';
+  document.getElementById('snapBtn').style.display = 'inline-block';
+  document.getElementById('snapBtn').disabled = true;
+  document.getElementById('retakeBtn').style.display = 'none';
+  document.getElementById('savePhotoBtn').style.display = 'none';
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    document.getElementById('camError').textContent = cameraHelpMessage();
+    document.getElementById('camError').style.display = 'block';
+    return;
+  }
+  navigator.mediaDevices.getUserMedia({
+    video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+    audio: false
+  }).then(s => {
+    camStream = s;
+    const v = document.getElementById('camVideo');
+    v.srcObject = s;
+    v.onloadedmetadata = function() {
+      v.play().catch(() => {});
+      document.getElementById('snapBtn').disabled = false;
+    };
+  }).catch(err => {
+    document.getElementById('camError').textContent = 'Camera not available: ' + err.message;
+    document.getElementById('camError').style.display = 'block';
+  });
+}
+
+function uploadPhotoFile(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  if (!file.type.startsWith('image/')) {
+    alert('Select an image file.');
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    compressImageData(e.target.result, 900, 0.72).then(function(dataUrl) {
+      document.getElementById('uploadPhotoData').value = dataUrl;
+      document.getElementById('uploadPhotoForm').submit();
+    });
+  };
+  reader.readAsDataURL(file);
+}
+
+function compressImageData(dataUrl, maxSide, quality) {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = function() {
+      let w = img.width, h = img.height;
+      const scale = Math.min(1, maxSide / Math.max(w, h));
+      w = Math.round(w * scale);
+      h = Math.round(h * scale);
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      resolve(canvas.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = function() { resolve(dataUrl); };
+    img.src = dataUrl;
+  });
+}
+</script>
+{% endblock %}
+{% endblock %}

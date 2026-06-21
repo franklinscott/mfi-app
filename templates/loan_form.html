@@ -1,0 +1,625 @@
+{% extends 'base.html' %}
+{% block title %}New Loan{% endblock %}
+{% block page_title %}Disburse New Loan{% endblock %}
+
+{% block head %}
+<style>
+  .sched-preview th, .sched-preview td { font-size:.78rem; padding:3px 6px; }
+  .sched-preview { max-height:320px; overflow-y:auto; }
+  #photoBox { cursor:pointer; }
+  #photoBox:hover .photo-hint { opacity:1; }
+  .photo-hint { position:absolute; bottom:0; left:0; right:0; background:rgba(0,0,0,.5);
+                color:#fff; font-size:.7rem; text-align:center; padding:3px;
+                opacity:0; transition:.2s; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row g-3">
+
+  <!-- ── LEFT: Loan Form ──────────────────────────────────────────────────── -->
+  <div class="col-lg-8">
+    <div class="card shadow-sm">
+      <div class="card-header bg-white fw-semibold py-3">
+        <i class="bi bi-cash-stack me-2 text-primary"></i>Loan Details
+      </div>
+      <div class="card-body">
+        <form method="post" id="loanForm">
+          <input type="hidden" name="photo_data" id="photoData">
+
+          <!-- Row 1: Member + Group -->
+          <div class="row g-3 mb-3">
+            <div class="col-md-7">
+              <label class="form-label fw-semibold">Member <span class="text-danger">*</span></label>
+              <select name="member_id" class="form-select" required id="memberSel">
+                <option value="">— Select Member —</option>
+                {% for m in members %}
+                <option value="{{ m.id }}" data-group="{{ m.group_id }}"
+                        data-gname="{{ m.group_name }}" data-mday="{{ m.meeting_day }}"
+                  {% if request.args.get('member_id')|int == m.id %}selected{% endif %}>
+                  {{ m.passbook_no }} — {{ m.name }} ({{ m.group_name }})
+                </option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-3">
+              <label class="form-label fw-semibold">Group</label>
+              <input type="text" class="form-control bg-light" id="groupDisplay" readonly placeholder="Auto-filled">
+              <input type="hidden" name="group_id" id="groupId">
+            </div>
+            <div class="col-md-2">
+              <label class="form-label fw-semibold">LAF #</label>
+              <input name="laf_number" type="text" class="form-control" placeholder="Optional" id="lafInput">
+            </div>
+          </div>
+
+          <!-- Row 1b: Disbursement method -->
+          <div class="row g-3 mb-3">
+            <div class="col-md-3">
+              <label class="form-label fw-semibold">Disbursement Method <span class="text-danger">*</span></label>
+              <select name="disbursement_method" class="form-select" id="disbMethod" onchange="toggleBankFields()" required>
+                <option value="CHEQUE" selected>Cheque</option>
+                <option value="CASH">Cash</option>
+              </select>
+            </div>
+            <div class="col-md-5" id="bankField">
+              <label class="form-label fw-semibold">Issuing Bank <span class="text-danger">*</span></label>
+              <select name="bank_entity_id" class="form-select" id="bankSel" required>
+                <option value="">Select bank</option>
+                {% for b in banks %}
+                <option value="{{ b.id }}">{{ b.name }}{% if b.account_number %} - {{ b.account_number }}{% endif %}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-4" id="chequeField">
+              <label class="form-label fw-semibold">Cheque Number <span class="text-danger">*</span></label>
+              <input name="cheque_number" type="text" class="form-control" id="chequeInput" required>
+            </div>
+          </div>
+
+          <!-- Row 2: Program + Disbursed Date + Cycle -->
+          <div class="row g-3 mb-3">
+            <div class="col-md-5">
+              <label class="form-label fw-semibold">Loan Program <span class="text-danger">*</span></label>
+              <select name="program_id" class="form-select" required id="programSel">
+                <option value="">— Select Program —</option>
+                {% for p in programs %}
+                <option value="{{ p.id }}" data-rate="{{ p.interest_rate }}"
+                        data-weeks="{{ p.duration_weeks }}"
+                        data-insurance="{{ p.insurance_rate or 1 }}"
+                        data-scpct="{{ p.service_charge_pct or 0 }}">
+                  {{ p.name }} ({{ p.interest_rate }}%, {{ p.duration_weeks }} wks)
+                </option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-3">
+              <label class="form-label fw-semibold">Disbursed Date <span class="text-danger">*</span></label>
+              <input name="disbursed_date" type="date" class="form-control" id="disburseDate"
+                     value="{{ today }}" required>
+            </div>
+            <div class="col-md-2">
+              <label class="form-label fw-semibold">Cycle</label>
+              <input name="cycle" type="number" class="form-control bg-light" value="1" min="1"
+                     id="cycleInput" readonly>
+              <small class="text-muted" style="font-size:.72rem;">Auto from history</small>
+            </div>
+            <div class="col-md-2">
+              <label class="form-label fw-semibold">Grace Period</label>
+              <div class="input-group">
+                <input name="grace_period" type="number" class="form-control" value="0" min="0" id="graceInput">
+                <span class="input-group-text text-muted" style="font-size:.78rem;">wks</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Row 3: Amounts -->
+          <div class="row g-3 mb-3">
+            <div class="col-md-3">
+              <label class="form-label fw-semibold">Loan Amount <span class="text-danger">*</span></label>
+              <input name="disbursed_amount" type="number" step="0.01" class="form-control"
+                     id="amtInput" required>
+            </div>
+            <div class="col-md-3">
+              <label class="form-label fw-semibold">Service Charge</label>
+              <input name="service_charge" type="number" step="0.01" class="form-control" value="0">
+            </div>
+            <div class="col-md-2">
+              <label class="form-label fw-semibold">Interest Rate (%)</label>
+              <input name="interest_rate" id="rateInput" type="number" step="0.01"
+                     class="form-control bg-light" value="20" readonly>
+            </div>
+            <div class="col-md-2">
+              <label class="form-label fw-semibold">Insurance (%)</label>
+              <input name="insurance_rate" id="insRateInput" type="number" step="0.01"
+                     class="form-control bg-light" value="1" min="0" readonly>
+            </div>
+            <div class="col-md-2">
+              <label class="form-label fw-semibold">Installments</label>
+              <input name="total_installments" id="installmentsInput" type="number"
+                     class="form-control bg-light" value="26" min="1" required readonly>
+              <small class="text-muted" style="font-size:.7rem;">
+                {% if session.role == 'admin' %}
+                <a href="#" onclick="unlockFields(event)" class="text-warning">unlock</a>
+                {% endif %}
+              </small>
+            </div>
+          </div>
+
+          <!-- Row 4: Monthly Income + Purpose -->
+          <div class="row g-3 mb-3">
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Monthly Income</label>
+              <input name="monthly_income" type="number" step="0.01" class="form-control"
+                     placeholder="Optional — creditworthiness">
+            </div>
+            <div class="col-md-8">
+              <label class="form-label fw-semibold">Purpose</label>
+              <input name="purpose" type="text" class="form-control" placeholder="e.g. Trading capital, School fees…">
+            </div>
+          </div>
+
+          <!-- Security deposit check panel -->
+          <div class="alert alert-info py-2 mb-3" id="securityPanel" style="display:none;">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+              <div>
+                <i class="bi bi-shield-lock me-1"></i>
+                <strong>Security Deposit:</strong>
+                Required <span id="secRequired">—</span>
+                &nbsp;(<span id="secPct">—</span>, cycle <span id="secCycle">—</span>)
+              </div>
+              <div>
+                Balance: <strong id="secBalance">—</strong>
+                &nbsp;<span id="secStatus"></span>
+              </div>
+            </div>
+          </div>
+
+          {% if session.role in ('admin', 'manager') %}
+          <div class="border rounded p-2 mb-3 bg-light">
+            <label class="form-check-label fw-semibold">
+              <input type="checkbox" name="size_override" value="1" class="form-check-input me-1"
+                     onchange="document.getElementById('sizeOverrideReason').style.display=this.checked?'block':'none'">
+              Override group minimum member rule
+            </label>
+            <div class="form-text">
+              Use only when management approves a group loan even though the group has fewer than the normal minimum members.
+            </div>
+            <input name="size_override_reason" id="sizeOverrideReason" class="form-control form-control-sm mt-2"
+                   style="display:none;" placeholder="Reason for override">
+          </div>
+          {% endif %}
+
+          <div class="d-flex gap-2 mt-2">
+            <button type="submit" class="btn btn-primary">
+              <i class="bi bi-cash-stack me-1"></i>Disburse Loan
+            </button>
+            <a href="{{ url_for('loans') }}" class="btn btn-outline-secondary">Cancel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── RIGHT: Camera + Schedule Preview ───────────────────────────────── -->
+  <div class="col-lg-4">
+
+    <!-- Photo capture -->
+    <div class="card shadow-sm mb-3">
+      <div class="card-header bg-white fw-semibold py-2">
+        <i class="bi bi-camera me-2 text-secondary"></i>Member Photo
+      </div>
+      <div class="card-body text-center py-3">
+        <div class="position-relative d-inline-block mb-2" id="photoBox" onclick="openCamera()"
+             style="width:140px;height:160px;border:2px dashed #ccc;border-radius:8px;
+                    overflow:hidden;background:#f8f9fa;cursor:pointer;">
+          <div class="d-flex align-items-center justify-content-center h-100" id="photoPlaceholder">
+            <i class="bi bi-person-bounding-box text-secondary" style="font-size:3.5rem;"></i>
+          </div>
+          <img id="photoPreview" style="width:140px;height:160px;object-fit:cover;display:none;
+                                        position:absolute;top:0;left:0;">
+          <div class="photo-hint">Click to capture</div>
+        </div>
+        <div class="d-flex gap-2 justify-content-center">
+          <button type="button" class="btn btn-sm btn-outline-primary" onclick="openCamera()">
+            <i class="bi bi-camera me-1"></i>Capture
+          </button>
+          <label class="btn btn-sm btn-outline-secondary mb-0">
+            <i class="bi bi-upload me-1"></i>Upload
+            <input type="file" accept="image/*" capture="user" style="display:none" onchange="loadPhotoFile(this)">
+          </label>
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="clearPhotoBtn"
+                  onclick="clearPhoto()" style="display:none;">
+            <i class="bi bi-x"></i>
+          </button>
+        </div>
+        <div class="text-muted mt-1" style="font-size:.72rem;">Photo captured at disbursement</div>
+      </div>
+    </div>
+
+    <!-- Live Schedule Preview -->
+    <div class="card shadow-sm">
+      <div class="card-header bg-white fw-semibold py-2 d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-calendar3 me-2 text-secondary"></i>Repayment Schedule</span>
+        <span class="badge bg-primary" id="schedBadge" style="display:none!important"></span>
+      </div>
+      <div class="card-body p-0">
+        <div id="schedEmpty" class="text-center text-muted py-4 small">
+          <i class="bi bi-calculator d-block mb-1" style="font-size:1.5rem;"></i>
+          Enter amount &amp; program to preview
+        </div>
+        <div class="sched-preview" id="schedTable" style="display:none;">
+          <table class="table table-sm table-bordered mb-0">
+            <thead class="table-dark" style="position:sticky;top:0;">
+              <tr>
+                <th>#</th><th>Due Date</th>
+                <th class="text-end">Installment</th>
+                <th class="text-end">Balance</th>
+              </tr>
+            </thead>
+            <tbody id="schedBody"></tbody>
+            <tfoot class="table-secondary fw-semibold" id="schedFoot" style="position:sticky;bottom:0;"></tfoot>
+          </table>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /col right -->
+</div>
+
+<!-- Camera Modal -->
+<div class="modal fade" id="cameraModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h6 class="modal-title fw-semibold"><i class="bi bi-camera me-1"></i>Capture Member Photo</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" onclick="stopCamera()"></button>
+      </div>
+      <div class="modal-body text-center">
+        <video id="camVideo" autoplay playsinline
+               style="width:100%;max-height:320px;border-radius:8px;background:#000;"></video>
+        <canvas id="camCanvas" style="display:none;"></canvas>
+        <div id="camPreviewBox" style="display:none;">
+          <img id="camPreviewImg" style="width:100%;border-radius:8px;border:2px solid #198754;">
+        </div>
+        <div id="camError" class="alert alert-warning mt-2" style="display:none;"></div>
+      </div>
+      <div class="modal-footer justify-content-between">
+        <button type="button" class="btn btn-outline-secondary" onclick="retakePhoto()" id="retakeBtn" style="display:none;">
+          <i class="bi bi-arrow-counterclockwise me-1"></i>Retake
+        </button>
+        <div class="d-flex gap-2">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" onclick="stopCamera()">Cancel</button>
+          <button type="button" class="btn btn-primary" id="snapBtn" onclick="snapPhoto()">
+            <i class="bi bi-camera me-1"></i>Capture
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% block scripts %}
+<script>
+// ── Member / group / security lookup ────────────────────────────────────────
+const memberData = {};
+{% for m in members %}
+memberData[{{ m.id }}] = {
+  group_id:   {{ m.group_id }},
+  group_name: {{ m.group_name | tojson }},
+  meeting_day: {{ m.meeting_day }}
+};
+{% endfor %}
+
+const memberSecurity = {{ member_security | tojson }};
+const fmt = n => parseFloat(n).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
+
+document.getElementById('memberSel').addEventListener('change', function() {
+  const d = memberData[this.value];
+  if (d) {
+    document.getElementById('groupDisplay').value = d.group_name;
+    document.getElementById('groupId').value = d.group_id;
+  } else {
+    document.getElementById('groupDisplay').value = '';
+    document.getElementById('groupId').value = '';
+  }
+  updateSecurityPanel();
+  refreshSchedule();
+});
+
+document.getElementById('amtInput').addEventListener('input', () => { updateSecurityPanel(); refreshSchedule(); applyServiceCharge(); });
+document.getElementById('programSel').addEventListener('change', () => { applyProgramDefaults(); refreshSchedule(); });
+document.getElementById('installmentsInput').addEventListener('input', refreshSchedule);
+document.getElementById('disburseDate').addEventListener('change', refreshSchedule);
+document.getElementById('graceInput').addEventListener('input', refreshSchedule);
+
+// ── Security panel ───────────────────────────────────────────────────────────
+function updateSecurityPanel() {
+  const mid    = document.getElementById('memberSel').value;
+  const amount = parseFloat(document.getElementById('amtInput').value) || 0;
+  const panel  = document.getElementById('securityPanel');
+  if (!mid || !amount || !memberSecurity[mid]) { panel.style.display='none'; return; }
+  const sec     = memberSecurity[mid];
+  const pct     = sec.cycle === 1 ? 0.10 : 0.15;
+  const pctLbl  = sec.cycle === 1 ? '10%' : '15%';
+  const req     = Math.round(amount * pct * 100) / 100;
+  const bal     = sec.balance;
+  const ok      = bal >= req;
+  document.getElementById('secRequired').textContent = fmt(req);
+  document.getElementById('secPct').textContent      = pctLbl;
+  document.getElementById('secCycle').textContent    = sec.cycle;
+  document.getElementById('secBalance').textContent  = fmt(bal);
+  document.getElementById('secStatus').innerHTML     = ok
+    ? '<span class="badge bg-success">Sufficient</span>'
+    : `<span class="badge bg-danger">Shortfall: ${fmt(req - bal)}</span>`;
+  panel.className    = ok ? 'alert alert-success py-2 mb-3' : 'alert alert-danger py-2 mb-3';
+  panel.style.display = '';
+}
+
+// ── Program defaults ─────────────────────────────────────────────────────────
+function applyProgramDefaults() {
+  const opt = document.getElementById('programSel').selectedOptions[0];
+  if (!opt || !opt.value) return;
+  if (opt.dataset.rate)      document.getElementById('rateInput').value = opt.dataset.rate;
+  if (opt.dataset.weeks)     document.getElementById('installmentsInput').value = opt.dataset.weeks;
+  if (opt.dataset.insurance) document.getElementById('insRateInput').value = opt.dataset.insurance;
+  applyServiceCharge();
+}
+function applyServiceCharge() {
+  const opt   = document.getElementById('programSel').selectedOptions[0];
+  const scPct = parseFloat((opt && opt.dataset.scpct) || 0);
+  const amt   = parseFloat(document.getElementById('amtInput').value) || 0;
+  if (scPct > 0 && amt > 0) {
+    document.querySelector('[name=service_charge]').value = (amt * scPct / 100).toFixed(2);
+  }
+}
+
+function unlockFields(e) {
+  e.preventDefault();
+  ['rateInput','insRateInput','installmentsInput','cycleInput'].forEach(id => {
+    const el = document.getElementById(id);
+    el.readOnly = false; el.classList.remove('bg-light');
+  });
+}
+
+// ── Live Schedule Preview ─────────────────────────────────────────────────────
+function addDays(d, n) { const r = new Date(d); r.setDate(r.getDate() + n); return r; }
+function fmtDate(d) {
+  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  return d.getDate() + ' ' + months[d.getMonth()] + ' ' + d.getFullYear();
+}
+
+function refreshSchedule() {
+  const amount = parseFloat(document.getElementById('amtInput').value) || 0;
+  const rate   = parseFloat(document.getElementById('rateInput').value) || 0;
+  const total  = parseInt(document.getElementById('installmentsInput').value) || 0;
+  const grace  = parseInt(document.getElementById('graceInput').value) || 0;
+  const dstr   = document.getElementById('disburseDate').value;
+  const mid    = document.getElementById('memberSel').value;
+
+  const empty = document.getElementById('schedEmpty');
+  const tbl   = document.getElementById('schedTable');
+
+  if (!amount || !total || !dstr) {
+    empty.style.display = ''; tbl.style.display = 'none'; return;
+  }
+
+  // Calculate meeting day (1=Mon..5=Fri), default Mon if no member selected
+  const mday = (mid && memberData[mid]) ? memberData[mid].meeting_day : 1;
+
+  // First due date: next meeting weekday after disbursed_date + 1 week + grace weeks
+  // JS getDay: 0=Sun,1=Mon...6=Sat → Python weekday: (getDay()+6)%7
+  const start = new Date(dstr + 'T12:00:00');
+  const pyWd  = (start.getDay() + 6) % 7; // 0=Mon
+  const tgtWd = mday - 1;                  // 0=Mon
+  let dAhead  = tgtWd - pyWd;
+  if (dAhead <= 0) dAhead += 7;
+  let due = addDays(start, dAhead + 7 + grace * 7);
+
+  const totalRepay = amount + (amount * rate / 100);
+  const inst       = Math.round(totalRepay / total * 100) / 100;
+  const interestPer = (amount * rate / 100) / total;
+
+  let balance = amount;
+  let tbody = '';
+  for (let i = 1; i <= total; i++) {
+    const isLast = i === total;
+    const instAmt = isLast ? Math.round((totalRepay - inst * (total - 1)) * 100) / 100 : inst;
+    const principal = instAmt - interestPer;
+    balance = Math.max(0, balance - principal);
+    tbody += `<tr>
+      <td>${i}</td>
+      <td>${fmtDate(due)}</td>
+      <td class="text-end">${fmt(instAmt)}</td>
+      <td class="text-end ${balance < 0.01 ? 'text-success' : ''}">${fmt(balance)}</td>
+    </tr>`;
+    due = addDays(due, 7);
+  }
+
+  document.getElementById('schedBody').innerHTML = tbody;
+  document.getElementById('schedFoot').innerHTML =
+    `<tr><td colspan="2">Total Repayable</td>
+         <td class="text-end text-primary">${fmt(totalRepay)}</td>
+         <td class="text-end text-success">0.00</td></tr>`;
+  empty.style.display = 'none';
+  tbl.style.display = '';
+}
+
+// Trigger on page load if member pre-selected
+(function() {
+  toggleBankFields();
+  const sel = document.getElementById('memberSel');
+  if (sel.value) {
+    const d = memberData[sel.value];
+    if (d) { document.getElementById('groupDisplay').value = d.group_name;
+              document.getElementById('groupId').value = d.group_id; }
+    updateSecurityPanel();
+  }
+  refreshSchedule();
+})();
+
+// ── Camera logic ─────────────────────────────────────────────────────────────
+function toggleBankFields() {
+  const method = document.getElementById('disbMethod').value;
+  const isCheque = method === 'CHEQUE';
+  document.getElementById('bankField').style.display = isCheque ? '' : 'none';
+  document.getElementById('chequeField').style.display = isCheque ? '' : 'none';
+  document.getElementById('bankSel').required = isCheque;
+  document.getElementById('chequeInput').required = isCheque;
+}
+
+let camStream = null;
+
+function cameraHelpMessage() {
+  const host = window.location.hostname;
+  const local = ['localhost', '127.0.0.1', '::1'].includes(host);
+  if (!window.isSecureContext && !local) {
+    return 'Camera is blocked because this page is not HTTPS. Open the app on this computer as http://127.0.0.1:5000, or start HTTPS mode for other devices.';
+  }
+  return 'Camera is blocked or unavailable. Check browser camera permission, Windows camera privacy settings, or use Upload instead.';
+}
+
+function openCamera() {
+  document.getElementById('camError').style.display      = 'none';
+  document.getElementById('camPreviewBox').style.display = 'none';
+  document.getElementById('camVideo').style.display      = 'block';
+  document.getElementById('snapBtn').style.display       = 'inline-block';
+  document.getElementById('retakeBtn').style.display     = 'none';
+  document.getElementById('snapBtn').disabled            = true;
+  const modal = new bootstrap.Modal(document.getElementById('cameraModal'));
+  document.getElementById('cameraModal').addEventListener('shown.bs.modal', function startCam() {
+    this.removeEventListener('shown.bs.modal', startCam);
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      document.getElementById('camError').textContent = cameraHelpMessage();
+      document.getElementById('camError').style.display = 'block';
+      document.getElementById('camVideo').style.display = 'none';
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
+      .then(s => {
+        camStream = s;
+        const v = document.getElementById('camVideo');
+        v.srcObject = s;
+        v.onloadedmetadata = function() {
+          v.play().catch(() => {});
+          document.getElementById('snapBtn').disabled = false;
+        };
+      })
+      .catch(err => {
+        document.getElementById('camError').textContent = 'Camera unavailable: ' + err.message;
+        document.getElementById('camError').style.display = 'block';
+        document.getElementById('camVideo').style.display = 'none';
+      });
+  });
+  modal.show();
+}
+
+function stopCamera() {
+  if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+}
+
+function snapPhoto() {
+  const video  = document.getElementById('camVideo');
+  const canvas = document.getElementById('camCanvas');
+  if (!video.videoWidth || !video.videoHeight) {
+    document.getElementById('camError').textContent = 'Camera is still starting. Wait one second and try again.';
+    document.getElementById('camError').style.display = 'block';
+    return;
+  }
+  const maxSide = 900;
+  const scale = Math.min(1, maxSide / Math.max(video.videoWidth || 480, video.videoHeight || 360));
+  canvas.width  = Math.round((video.videoWidth  || 480) * scale);
+  canvas.height = Math.round((video.videoHeight || 360) * scale);
+  canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+  stopCamera();
+  document.getElementById('camPreviewImg').src           = dataUrl;
+  document.getElementById('camPreviewBox').style.display = 'block';
+  document.getElementById('camVideo').style.display      = 'none';
+  document.getElementById('snapBtn').style.display       = 'none';
+  document.getElementById('retakeBtn').style.display     = 'inline-block';
+  document.getElementById('photoData').value             = dataUrl;
+  document.getElementById('photoPreview').src            = dataUrl;
+  document.getElementById('photoPreview').style.display  = 'block';
+  document.getElementById('photoPlaceholder').style.display = 'none';
+  document.getElementById('clearPhotoBtn').style.display = 'inline-block';
+  document.getElementById('photoBox').style.border       = '2px solid #198754';
+  setTimeout(() => bootstrap.Modal.getInstance(document.getElementById('cameraModal')).hide(), 900);
+}
+
+function retakePhoto() {
+  document.getElementById('camPreviewBox').style.display = 'none';
+  document.getElementById('camVideo').style.display      = 'block';
+  document.getElementById('snapBtn').style.display       = 'inline-block';
+  document.getElementById('snapBtn').disabled            = true;
+  document.getElementById('retakeBtn').style.display     = 'none';
+  document.getElementById('photoData').value             = '';
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    document.getElementById('camError').textContent = cameraHelpMessage();
+    document.getElementById('camError').style.display = 'block';
+    return;
+  }
+  navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
+    .then(s => {
+      camStream = s;
+      const v = document.getElementById('camVideo');
+      v.srcObject = s;
+      v.onloadedmetadata = function() {
+        v.play().catch(() => {});
+        document.getElementById('snapBtn').disabled = false;
+      };
+    });
+}
+
+function clearPhoto() {
+  document.getElementById('photoData').value             = '';
+  document.getElementById('photoPreview').style.display  = 'none';
+  document.getElementById('photoPlaceholder').style.display = '';
+  document.getElementById('clearPhotoBtn').style.display = 'none';
+  document.getElementById('photoBox').style.border       = '2px dashed #ccc';
+}
+
+function applyPhotoData(dataUrl) {
+  document.getElementById('photoData').value = dataUrl;
+  document.getElementById('photoPreview').src = dataUrl;
+  document.getElementById('photoPreview').style.display = 'block';
+  document.getElementById('photoPlaceholder').style.display = 'none';
+  document.getElementById('clearPhotoBtn').style.display = 'inline-block';
+  document.getElementById('photoBox').style.border = '2px solid #198754';
+}
+
+function loadPhotoFile(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  if (!file.type.startsWith('image/')) {
+    alert('Select an image file.');
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = e => {
+    compressImageData(e.target.result, 900, 0.72).then(applyPhotoData);
+  };
+  reader.readAsDataURL(file);
+}
+
+function compressImageData(dataUrl, maxSide, quality) {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = function() {
+      let w = img.width, h = img.height;
+      const scale = Math.min(1, maxSide / Math.max(w, h));
+      w = Math.round(w * scale);
+      h = Math.round(h * scale);
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      resolve(canvas.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = function() { resolve(dataUrl); };
+    img.src = dataUrl;
+  });
+}
+</script>
+{% endblock %}
+{% endblock %}

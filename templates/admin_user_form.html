@@ -1,0 +1,90 @@
+{% extends 'base.html' %}
+{% block title %}{{ 'Edit' if u else 'New' }} User{% endblock %}
+{% block page_title %}{{ 'Edit' if u else 'New' }} User{% endblock %}
+
+{% block content %}
+<div class="row">
+  <div class="col-md-5">
+    <div class="card">
+      <div class="card-body">
+        <form method="post">
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Username <span class="text-danger">*</span></label>
+            <input name="username" type="text" class="form-control"
+                   value="{{ u.username if u else '' }}"
+                   {% if u %}readonly{% endif %} required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Full Name</label>
+            <input name="full_name" type="text" class="form-control" value="{{ u.full_name if u else '' }}">
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">
+              Password {% if u %}<span class="text-muted small">(leave blank to keep current)</span>{% else %}<span class="text-danger">*</span>{% endif %}
+            </label>
+            <input name="password" type="password" class="form-control" {% if not u %}required{% endif %}>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Role</label>
+            <select name="role" class="form-select" id="roleSelect" onchange="toggleOfficerField()">
+              <option value="staff" {% if u and u.role=='staff' %}selected{% endif %}>Staff</option>
+              <option value="officer" {% if u and u.role=='officer' %}selected{% endif %}>Program Officer</option>
+              <option value="cashier" {% if u and u.role=='cashier' %}selected{% endif %}>Cashier / Teller</option>
+              <option value="accountant" {% if u and u.role=='accountant' %}selected{% endif %}>Accountant</option>
+              <option value="manager" {% if u and u.role=='manager' %}selected{% endif %}>Branch Manager</option>
+              <option value="admin" {% if u and u.role=='admin' %}selected{% endif %}>Administrator</option>
+            </select>
+          </div>
+          <div class="mb-3" id="officerField">
+            <label class="form-label fw-semibold">Program Officer <span class="text-danger">*</span></label>
+            <select name="officer_id" class="form-select" id="officerSelect">
+              <option value="">— Select Officer —</option>
+              {% for o in officers %}
+              <option value="{{ o.id }}"
+                {% if u and u.officer_id == o.id %}selected{% endif %}>
+                {{ o.name }}
+              </option>
+              {% endfor %}
+            </select>
+            <div class="form-text">This user will only see groups and members assigned to this officer.</div>
+          </div>
+          {% if u %}
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Status</label>
+            <select name="is_active" class="form-select">
+              <option value="1" {% if u.is_active %}selected{% endif %}>Active</option>
+              <option value="0" {% if not u.is_active %}selected{% endif %}>Inactive</option>
+            </select>
+          </div>
+          {% endif %}
+          <div class="d-flex gap-2 mt-4">
+            <button type="submit" class="btn btn-primary">
+              <i class="bi bi-save me-1"></i>Save
+            </button>
+            <a href="{{ url_for('admin_users') }}" class="btn btn-secondary">Cancel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% block scripts %}
+<script>
+function toggleOfficerField() {
+  const role  = document.getElementById('roleSelect').value;
+  const field = document.getElementById('officerField');
+  const sel   = document.getElementById('officerSelect');
+  if (role === 'officer') {
+    field.style.display = 'block';
+    sel.required = true;
+  } else {
+    field.style.display = 'none';
+    sel.required = false;
+    sel.value = '';
+  }
+}
+toggleOfficerField();
+</script>
+{% endblock %}
+{% endblock %}

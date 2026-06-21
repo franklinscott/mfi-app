@@ -1,0 +1,60 @@
+{% extends 'base.html' %}
+{% block title %}Reactivate Member{% endblock %}
+{% block page_title %}Reactivate Member{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-7">
+    <div class="card">
+      <div class="card-header bg-white fw-semibold py-3">
+        <i class="bi bi-arrow-clockwise me-2 text-success"></i>Return Member to Active Status
+      </div>
+      <div class="card-body">
+        <div class="alert alert-info">
+          This keeps the same member record. Previous loans, repayments, savings, fees, and passbook history remain available.
+        </div>
+
+        <table class="table table-sm table-borderless mb-3">
+          <tr><th style="width:150px">Member</th><td>{{ m.name }}</td></tr>
+          <tr><th>Current Group</th><td>{{ m.group_name or 'Individual / no group' }}</td></tr>
+          <tr><th>Old Passbook</th><td>{{ m.passbook_no }}</td></tr>
+          <tr><th>Closed Date</th><td>{{ m.closing_date | date_fmt if m.closing_date else '—' }}</td></tr>
+          <tr><th>Opt-out Reason</th><td>{{ m.dropout_reason or '—' }}</td></tr>
+        </table>
+
+        <form method="post">
+          <div class="row g-3">
+            <div class="col-md-7">
+              <label class="form-label fw-semibold">Return To Group <span class="text-danger">*</span></label>
+              <select name="group_id" class="form-select" required>
+                <option value="">Select group</option>
+                {% for g in groups %}
+                <option value="{{ g.id }}" {% if m.group_id==g.id %}selected{% endif %}>
+                  {{ g.name }} - {{ g.officer_name }}
+                </option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-5">
+              <label class="form-label fw-semibold">Return Date <span class="text-danger">*</span></label>
+              <input name="reactivation_date" type="date" class="form-control" value="{{ today }}" required>
+              <small class="text-muted">Original admission date remains the loan eligibility date.</small>
+            </div>
+            <div class="col-12">
+              <label class="form-label fw-semibold">Reason / Approval Note</label>
+              <input name="reason" class="form-control" placeholder="e.g. Good repayment record, approved to return">
+            </div>
+          </div>
+
+          <div class="d-flex gap-2 mt-4">
+            <button class="btn btn-success">
+              <i class="bi bi-arrow-clockwise me-1"></i>Reactivate Member
+            </button>
+            <a href="{{ url_for('member_view', id=m.id) }}" class="btn btn-outline-secondary">Cancel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

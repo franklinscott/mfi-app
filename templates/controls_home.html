@@ -1,0 +1,37 @@
+{% extends 'base.html' %}
+{% block title %}Controls{% endblock %}
+{% block page_title %}Operational Controls{% endblock %}
+
+{% block content %}
+<div class="row g-3">
+  {% set cards = [
+    ('cheque_register','bi-bank','Cheque Register','Track prepared, approved, issued, received, and cancelled cheques.', pending_cheques),
+    ('cash_consolidation','bi-cash-stack','Cash Consolidation','Total loan officer collections, count office cash, and post the bank deposit.', pending_cashups),
+    ('member_score','bi-person-check','Character Score','Review repayment behavior before repeat loans or reactivation.', None),
+    ('day_close_checklist','bi-clipboard-check','Day Close Checklist','Compare cash, withdrawals, cheque disbursements, and overdue comments.', None),
+    ('message_queue','bi-chat-dots','SMS / WhatsApp Queue','Queue receipts and notices for future provider integration.', pending_messages)
+  ] %}
+  {% for endpoint, icon, title, desc, count in cards %}
+  <div class="col-md-6 col-xl-3">
+    <a href="{{ url_for(endpoint) }}" class="text-decoration-none">
+      <div class="card h-100">
+        <div class="card-body">
+          <div class="d-flex justify-content-between align-items-start">
+            <i class="bi {{ icon }} fs-3 text-primary"></i>
+            {% if count is not none and count > 0 %}
+            <span class="badge bg-warning text-dark">{{ count }}</span>
+            {% endif %}
+          </div>
+          <h6 class="fw-bold mt-3 mb-1">{{ title }}</h6>
+          <p class="text-muted small mb-0">{{ desc }}</p>
+        </div>
+      </div>
+    </a>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="alert alert-info mt-3">
+  <strong>Compliance watch:</strong> {{ members_without_consent }} active member(s) do not yet have data consent recorded.
+</div>
+{% endblock %}

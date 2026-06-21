@@ -1,0 +1,336 @@
+{% extends 'base.html' %}
+{% block title %}Individual Loan Disbursement{% endblock %}
+{% block page_title %}Disburse Individual Loan{% endblock %}
+
+{% block content %}
+<div class="row g-3">
+
+  <!-- Photo capture -->
+  <div class="col-lg-2 d-flex flex-column align-items-center gap-2">
+    <div class="border rounded overflow-hidden bg-light d-flex align-items-center justify-content-center"
+         style="width:130px;height:150px;">
+      <i class="bi bi-person-bounding-box text-secondary" style="font-size:3.5rem;" id="photoPlaceholder"></i>
+      <img id="photoPreview" style="width:130px;height:150px;object-fit:cover;display:none;">
+    </div>
+    <button type="button" class="btn btn-sm btn-outline-primary w-100" onclick="openCamera()">
+      <i class="bi bi-camera me-1"></i>Take Photo
+    </button>
+    <label class="btn btn-sm btn-outline-secondary w-100 mb-0">
+      <i class="bi bi-upload me-1"></i>Upload Photo
+      <input type="file" accept="image/*" capture="user" style="display:none" onchange="loadPhotoFile(this)">
+    </label>
+    <small class="text-muted text-center" style="font-size:.72rem;">Photo at disbursement</small>
+  </div>
+
+  <!-- Form -->
+  <div class="col-lg-6">
+    <div class="card">
+      <div class="card-body">
+        <form method="post" id="loanForm">
+          <input type="hidden" name="photo_data" id="photoData">
+          <div class="row g-3">
+
+            <div class="col-12">
+              <label class="form-label fw-semibold">Member <span class="text-danger">*</span></label>
+              <select name="member_id" class="form-select" required>
+                <option value="">— Select Member —</option>
+                {% for m in members %}
+                <option value="{{ m.id }}"
+                  {% if member_id and member_id|int == m.id %}selected{% endif %}>
+                  {{ m.passbook_no }} — {{ m.name }}
+                </option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Loan Program <span class="text-danger">*</span></label>
+              <select name="program_id" class="form-select" required id="programSel">
+                <option value="">— Select —</option>
+                {% for p in programs %}
+                <option value="{{ p.id }}" data-rate="{{ p.interest_rate }}"
+                        data-weeks="{{ p.duration_weeks }}"
+                        data-insurance="{{ p.insurance_rate or 1 }}">
+                  {{ p.name }} ({{ p.interest_rate }}%, {{ p.duration_weeks }}wks)
+                </option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Repayment Frequency <span class="text-danger">*</span></label>
+              <select name="repayment_frequency" class="form-select" id="freqSel">
+                <option value="WEEKLY">Weekly</option>
+                <option value="MONTHLY">Monthly</option>
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Disbursed Date <span class="text-danger">*</span></label>
+              <input name="disbursed_date" type="date" class="form-control" value="{{ today }}" required>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Loan Amount <span class="text-danger">*</span></label>
+              <input name="disbursed_amount" type="number" step="0.01" class="form-control" required>
+            </div>
+            <div class="col-md-3">
+              <label class="form-label fw-semibold">Service Charge</label>
+              <input name="service_charge" type="number" step="0.01" class="form-control" value="0">
+            </div>
+            <div class="col-md-3">
+              <label class="form-label fw-semibold">Interest Rate (%)</label>
+              <input name="interest_rate" id="rateInput" type="number" step="0.01"
+                     class="form-control bg-light" value="20" readonly>
+            </div>
+            <div class="col-md-3">
+              <label class="form-label fw-semibold">Loan Insurance (%)</label>
+              <input name="insurance_rate" id="insRateInput" type="number" step="0.01"
+                     class="form-control bg-light" value="1" min="0" readonly>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Installments <span class="text-danger">*</span></label>
+              <input name="total_installments" id="instInput" type="number"
+                     class="form-control bg-light" value="26" min="1" required readonly>
+              <small class="text-muted">Set by program &nbsp;
+                {% if session.role == 'admin' %}
+                <a href="#" onclick="unlockFields(event)" class="text-warning">unlock to override</a>
+                {% endif %}
+              </small>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Disbursement Method <span class="text-danger">*</span></label>
+              <select name="disbursement_method" class="form-select" id="disbMethod" onchange="toggleBankFields()" required>
+                <option value="CHEQUE" selected>Cheque</option>
+                <option value="CASH">Cash</option>
+              </select>
+            </div>
+            <div class="col-md-4" id="bankField">
+              <label class="form-label fw-semibold">Issuing Bank <span class="text-danger">*</span></label>
+              <select name="bank_entity_id" class="form-select" id="bankSel" required>
+                <option value="">Select bank</option>
+                {% for b in banks %}
+                <option value="{{ b.id }}">{{ b.name }}{% if b.account_number %} - {{ b.account_number }}{% endif %}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-4" id="chequeField">
+              <label class="form-label fw-semibold">Cheque Number <span class="text-danger">*</span></label>
+              <input name="cheque_number" type="text" class="form-control" id="chequeInput" required>
+            </div>
+            <div class="col-md-8">
+              <label class="form-label fw-semibold">Purpose</label>
+              <input name="purpose" type="text" class="form-control">
+            </div>
+          </div>
+          <div class="d-flex gap-2 mt-4">
+            <button type="submit" class="btn btn-primary">
+              <i class="bi bi-cash-stack me-1"></i>Disburse
+            </button>
+            <a href="{{ url_for('individual_loan') }}" class="btn btn-secondary">Cancel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Camera Modal -->
+<div class="modal fade" id="cameraModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h6 class="modal-title fw-semibold"><i class="bi bi-camera me-1"></i>Capture Member Photo</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" onclick="stopCamera()"></button>
+      </div>
+      <div class="modal-body text-center">
+        <video id="camVideo" autoplay playsinline style="width:100%;border-radius:8px;background:#000;"></video>
+        <canvas id="camCanvas" style="display:none;"></canvas>
+        <div id="camPreviewBox" style="display:none;">
+          <img id="camPreviewImg" style="width:100%;border-radius:8px;border:2px solid #198754;">
+        </div>
+        <div id="camError" class="alert alert-danger mt-2" style="display:none;"></div>
+      </div>
+      <div class="modal-footer justify-content-between">
+        <button type="button" class="btn btn-secondary" onclick="retakePhoto()" id="retakeBtn" style="display:none;">
+          <i class="bi bi-arrow-counterclockwise me-1"></i>Retake
+        </button>
+        <div class="d-flex gap-2">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" onclick="stopCamera()">Cancel</button>
+          <button type="button" class="btn btn-primary" id="snapBtn" onclick="snapPhoto()">
+            <i class="bi bi-camera me-1"></i>Capture
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% block scripts %}
+<script>
+function applyProgram() {
+  const opt  = document.getElementById('programSel').options[document.getElementById('programSel').selectedIndex];
+  const freq = document.getElementById('freqSel').value;
+  if (opt.dataset.rate)      document.getElementById('rateInput').value = opt.dataset.rate;
+  if (opt.dataset.insurance) document.getElementById('insRateInput').value = opt.dataset.insurance;
+  if (opt.dataset.weeks) {
+    const weeks = parseInt(opt.dataset.weeks);
+    document.getElementById('instInput').value = freq === 'MONTHLY' ? Math.round(weeks / 4.3) : weeks;
+  }
+}
+document.getElementById('programSel').addEventListener('change', applyProgram);
+document.getElementById('freqSel').addEventListener('change', applyProgram);
+toggleBankFields();
+
+function toggleBankFields() {
+  const method = document.getElementById('disbMethod').value;
+  const isCheque = method === 'CHEQUE';
+  document.getElementById('bankField').style.display = isCheque ? '' : 'none';
+  document.getElementById('chequeField').style.display = isCheque ? '' : 'none';
+  document.getElementById('bankSel').required = isCheque;
+  document.getElementById('chequeInput').required = isCheque;
+}
+
+function unlockFields(e) {
+  e.preventDefault();
+  ['rateInput','insRateInput','instInput'].forEach(id => {
+    const el = document.getElementById(id);
+    el.readOnly = false;
+    el.classList.remove('bg-light');
+  });
+}
+
+let camStream = null;
+function cameraHelpMessage() {
+  const host = window.location.hostname;
+  const local = ['localhost', '127.0.0.1', '::1'].includes(host);
+  if (!window.isSecureContext && !local) {
+    return 'Camera is blocked because this page is not HTTPS. Open the app on this computer as http://127.0.0.1:5000, or start HTTPS mode for other devices.';
+  }
+  return 'Camera is blocked or unavailable. Check browser camera permission, Windows camera privacy settings, or use Upload Photo instead.';
+}
+function openCamera() {
+  document.getElementById('camError').style.display      = 'none';
+  document.getElementById('camPreviewBox').style.display = 'none';
+  document.getElementById('camVideo').style.display      = 'block';
+  document.getElementById('snapBtn').style.display       = 'inline-block';
+  document.getElementById('retakeBtn').style.display     = 'none';
+  document.getElementById('snapBtn').disabled            = true;
+  const modal = new bootstrap.Modal(document.getElementById('cameraModal'));
+  document.getElementById('cameraModal').addEventListener('shown.bs.modal', function startCam() {
+    this.removeEventListener('shown.bs.modal', startCam);
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      document.getElementById('camError').textContent = cameraHelpMessage();
+      document.getElementById('camError').style.display = 'block';
+      document.getElementById('camVideo').style.display = 'none';
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
+      .then(s => {
+        camStream = s;
+        const v = document.getElementById('camVideo');
+        v.srcObject = s;
+        v.onloadedmetadata = function() {
+          v.play().catch(() => {});
+          document.getElementById('snapBtn').disabled = false;
+        };
+      })
+      .catch(err => {
+        document.getElementById('camError').textContent = 'Camera not available: ' + err.message;
+        document.getElementById('camError').style.display = 'block';
+        document.getElementById('camVideo').style.display = 'none';
+      });
+  });
+  modal.show();
+}
+function stopCamera() {
+  if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+}
+function snapPhoto() {
+  const video = document.getElementById('camVideo');
+  const canvas = document.getElementById('camCanvas');
+  if (!video.videoWidth || !video.videoHeight) {
+    document.getElementById('camError').textContent = 'Camera is still starting. Wait one second and try again.';
+    document.getElementById('camError').style.display = 'block';
+    return;
+  }
+  const maxSide = 900;
+  const scale = Math.min(1, maxSide / Math.max(video.videoWidth || 480, video.videoHeight || 360));
+  canvas.width = Math.round((video.videoWidth || 480) * scale);
+  canvas.height = Math.round((video.videoHeight || 360) * scale);
+  canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+  stopCamera();
+  document.getElementById('camPreviewImg').src           = dataUrl;
+  document.getElementById('camPreviewBox').style.display = 'block';
+  document.getElementById('camVideo').style.display      = 'none';
+  document.getElementById('snapBtn').style.display       = 'none';
+  document.getElementById('retakeBtn').style.display     = 'inline-block';
+  document.getElementById('photoData').value             = dataUrl;
+  document.getElementById('photoPreview').src            = dataUrl;
+  document.getElementById('photoPreview').style.display  = 'block';
+  document.getElementById('photoPlaceholder').style.display = 'none';
+  setTimeout(() => bootstrap.Modal.getInstance(document.getElementById('cameraModal')).hide(), 900);
+}
+function retakePhoto() {
+  document.getElementById('camPreviewBox').style.display = 'none';
+  document.getElementById('camVideo').style.display      = 'block';
+  document.getElementById('snapBtn').style.display       = 'inline-block';
+  document.getElementById('snapBtn').disabled            = true;
+  document.getElementById('retakeBtn').style.display     = 'none';
+  document.getElementById('photoData').value             = '';
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    document.getElementById('camError').textContent = cameraHelpMessage();
+    document.getElementById('camError').style.display = 'block';
+    return;
+  }
+  navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
+    .then(s => {
+      camStream = s;
+      const v = document.getElementById('camVideo');
+      v.srcObject = s;
+      v.onloadedmetadata = function() {
+        v.play().catch(() => {});
+        document.getElementById('snapBtn').disabled = false;
+      };
+    });
+}
+
+function applyPhotoData(dataUrl) {
+  document.getElementById('photoData').value = dataUrl;
+  document.getElementById('photoPreview').src = dataUrl;
+  document.getElementById('photoPreview').style.display = 'block';
+  document.getElementById('photoPlaceholder').style.display = 'none';
+}
+
+function loadPhotoFile(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  if (!file.type.startsWith('image/')) {
+    alert('Select an image file.');
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = e => {
+    compressImageData(e.target.result, 900, 0.72).then(applyPhotoData);
+  };
+  reader.readAsDataURL(file);
+}
+
+function compressImageData(dataUrl, maxSide, quality) {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = function() {
+      let w = img.width, h = img.height;
+      const scale = Math.min(1, maxSide / Math.max(w, h));
+      w = Math.round(w * scale);
+      h = Math.round(h * scale);
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      resolve(canvas.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = function() { resolve(dataUrl); };
+    img.src = dataUrl;
+  });
+}
+</script>
+{% endblock %}
+{% endblock %}

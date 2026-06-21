@@ -1,0 +1,63 @@
+{% extends 'base.html' %}
+{% block title %}Company Profile{% endblock %}
+{% block page_title %}Company Profile{% endblock %}
+
+{% block content %}
+<div class="row">
+  <div class="col-lg-7">
+    <div class="card">
+      <div class="card-header bg-white fw-semibold py-3">Company Details</div>
+      <div class="card-body">
+        <form method="post">
+          <div class="row g-3">
+            <div class="col-md-8">
+              <label class="form-label fw-semibold">Company Name</label>
+              <input name="company_name" class="form-control" required
+                     value="{{ company_settings.company_name }}">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Short Name</label>
+              <input name="short_name" class="form-control" required maxlength="50"
+                     value="{{ company_settings.short_name }}">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">License / Registration No.</label>
+              <input name="license_no" class="form-control"
+                     value="{{ company_settings.license_no }}">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Phone</label>
+              <input name="phone" class="form-control" value="{{ company_settings.phone }}">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Email</label>
+              <input name="email" type="email" class="form-control" value="{{ company_settings.email }}">
+            </div>
+            <div class="col-12">
+              <label class="form-label fw-semibold">Address</label>
+              <textarea name="address" class="form-control" rows="2">{{ company_settings.address }}</textarea>
+            </div>
+            <div class="col-12">
+              <label class="form-label fw-semibold">Report Footer</label>
+              <input name="report_footer" class="form-control"
+                     value="{{ company_settings.report_footer }}">
+            </div>
+          </div>
+          <div class="mt-4 d-flex gap-2">
+            <button class="btn btn-primary">
+              <i class="bi bi-save me-1"></i>Save Profile
+            </button>
+            <a href="{{ url_for('dashboard') }}" class="btn btn-outline-secondary">Cancel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="alert alert-info">
+      <div class="fw-semibold mb-1">Template Mode</div>
+      This profile belongs to the current database only. A different company database can have a different name, users, portfolio, GL, and reports while using the same application code.
+    </div>
+  </div>
+</div>
+{% endblock %}

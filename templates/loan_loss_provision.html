@@ -1,0 +1,165 @@
+{% extends 'base.html' %}
+{% block title %}Loan Loss Provision{% endblock %}
+{% block page_title %}Loan Loss Provision{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap gap-2 align-items-end mb-3 no-print">
+  <form class="d-flex gap-2 align-items-end" method="get">
+    <div>
+      <label class="form-label small mb-1">As at</label>
+      <input type="date" name="date" class="form-control form-control-sm" value="{{ as_of }}">
+    </div>
+    <button class="btn btn-sm btn-primary">Apply</button>
+  </form>
+  <button class="btn btn-sm btn-outline-secondary ms-auto" onclick="window.print()">
+    <i class="bi bi-printer me-1"></i>Print
+  </button>
+</div>
+
+<!-- Summary cards -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-3">
+    <div class="stat-card" style="background:linear-gradient(135deg,#2563eb,#1d4ed8)">
+      <div class="stat-value">{{ total_portfolio | currency }}</div>
+      <div class="stat-label"><i class="bi bi-wallet2 me-1"></i>Total Portfolio</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="stat-card" style="background:linear-gradient(135deg,#dc2626,#b91c1c)">
+      <div class="stat-value">{{ total_provision | currency }}</div>
+      <div class="stat-label"><i class="bi bi-shield-exclamation me-1"></i>Required Provision</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="stat-card" style="background:linear-gradient(135deg,#b45309,#92400e)">
+      <div class="stat-value">{{ par_30 | currency }}</div>
+      <div class="stat-label"><i class="bi bi-bar-chart-steps me-1"></i>PAR &gt; 30 days</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="stat-card" style="background:linear-gradient(135deg,#7c3aed,#5b21b6)">
+      <div class="stat-value">{{ par_30_pct }}%</div>
+      <div class="stat-label"><i class="bi bi-percent me-1"></i>PAR 30 Ratio</div>
+    </div>
+  </div>
+</div>
+
+<!-- Provision buckets -->
+{% set bucket_order = ['current', 'b1_30', 'b31_60', 'b61_90', 'b91plus'] %}
+{% set bucket_colors = ['success', 'info', 'warning', 'orange', 'danger'] %}
+
+<div class="card mb-4">
+  <div class="card-header bg-white fw-semibold py-2 d-flex align-items-center gap-2">
+    <i class="bi bi-table text-primary"></i>
+    Provision Summary — BoG Microfinance Policy (2011)
+    <span class="text-muted small fw-normal ms-2">As at {{ as_of }}</span>
+  </div>
+  <div class="card-body p-0">
+    <table class="table table-sm align-middle mb-0">
+      <thead class="table-light">
+        <tr>
+          <th class="ps-3">Aging Bucket</th>
+          <th class="text-center">Provision Rate</th>
+          <th class="text-end">No. of Loans</th>
+          <th class="text-end">Portfolio (GHS)</th>
+          <th class="text-end pe-3">Provision (GHS)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for key in bucket_order %}
+        {% set b = buckets[key] %}
+        <tr class="{% if b.portfolio > 0 and key != 'current' %}table-warning{% endif %}">
+          <td class="ps-3 fw-semibold">{{ b.label }}</td>
+          <td class="text-center">
+            {% if b.rate == 0 %}
+            <span class="badge bg-success">0%</span>
+            {% elif b.rate == 0.10 %}
+            <span class="badge bg-info text-dark">10%</span>
+            {% elif b.rate == 0.25 %}
+            <span class="badge bg-warning text-dark">25%</span>
+            {% elif b.rate == 0.50 %}
+            <span class="badge" style="background:#ea580c;color:white">50%</span>
+            {% else %}
+            <span class="badge bg-danger">100%</span>
+            {% endif %}
+          </td>
+          <td class="text-end">{{ b.loans | length }}</td>
+          <td class="text-end">{{ b.portfolio | currency }}</td>
+          <td class="text-end pe-3 fw-semibold {% if b.provision > 0 %}text-danger{% endif %}">
+            {{ b.provision | currency }}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr class="fw-bold table-dark">
+          <td class="ps-3" colspan="3">TOTAL</td>
+          <td class="text-end">{{ total_portfolio | currency }}</td>
+          <td class="text-end pe-3">{{ total_provision | currency }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+
+<!-- Loan-level detail per bucket -->
+{% for key in bucket_order %}
+{% set b = buckets[key] %}
+{% if b.loans %}
+<div class="card mb-3">
+  <div class="card-header bg-white fw-semibold py-2 d-flex align-items-center gap-2"
+       style="cursor:pointer" data-bs-toggle="collapse" data-bs-target="#bucket_{{ key }}">
+    <i class="bi bi-chevron-down me-1 small"></i>
+    {{ b.label }}
+    <span class="badge bg-secondary ms-1">{{ b.loans | length }}</span>
+    <span class="ms-auto small text-muted">{{ b.portfolio | currency }} portfolio → <span class="text-danger fw-semibold">{{ b.provision | currency }} provision</span></span>
+  </div>
+  <div class="collapse" id="bucket_{{ key }}">
+    <div class="card-body p-0">
+      <table class="table table-sm mb-0">
+        <thead class="table-light">
+          <tr>
+            <th class="ps-3">#</th>
+            <th>Member</th>
+            <th>Group</th>
+            {% if key != 'current' %}
+            <th class="text-center">Days Overdue</th>
+            {% endif %}
+            <th class="text-end">Outstanding</th>
+            <th class="text-end pe-3">Provision ({{ (b.rate * 100) | int }}%)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for l in b.loans %}
+          <tr>
+            <td class="ps-3 text-muted small">
+              <a href="{{ url_for('loan_detail', id=l.id) }}" class="text-decoration-none">{{ l.id }}</a>
+            </td>
+            <td>{{ l.member_name }}</td>
+            <td class="text-muted small">{{ l.group_name }}</td>
+            {% if key != 'current' %}
+            <td class="text-center">
+              <span class="badge {% if l.days_overdue > 90 %}bg-danger{% elif l.days_overdue > 60 %}bg-orange{% elif l.days_overdue > 30 %}bg-warning text-dark{% else %}bg-info text-dark{% endif %}">
+                {{ l.days_overdue }}
+              </span>
+            </td>
+            {% endif %}
+            <td class="text-end">{{ l.outstanding | currency }}</td>
+            <td class="text-end pe-3 text-danger">{{ (l.outstanding * b.rate) | round(2) | currency }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endfor %}
+
+<p class="text-muted small mt-2">
+  <i class="bi bi-info-circle me-1"></i>
+  Provision rates per BoG Microfinance Policy (2011): Performing=0%, 1–30 days=10%, 31–60 days=25%, 61–90 days=50%, &gt;90 days=100%.
+  PAR is calculated as oldest unpaid installment age as at {{ as_of }}.
+</p>
+
+{% endblock %}

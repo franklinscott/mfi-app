@@ -1,0 +1,225 @@
+{% extends 'base.html' %}
+{% block title %}Daily Transaction Summary{% endblock %}
+{% block page_title %}Daily Transaction Summary{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('reports') }}" class="btn btn-sm btn-outline-secondary">
+  <i class="bi bi-arrow-left me-1"></i>Reports
+</a>
+<a href="{{ url_for('report_transaction_summary', date=rdate, fmt='xlsx') }}"
+   class="btn btn-sm btn-outline-success no-print">
+  <i class="bi bi-file-earmark-excel me-1"></i>Excel
+</a>
+<button onclick="window.print()" class="btn btn-sm btn-outline-secondary">
+  <i class="bi bi-printer me-1"></i>Print
+</button>
+{% endblock %}
+
+{% block content %}
+<form method="get" class="row g-2 mb-4 align-items-end">
+  <div class="col-auto">
+    <label class="form-label fw-semibold mb-1">Date</label>
+    <input name="date" type="date" class="form-control" value="{{ rdate }}">
+  </div>
+  <div class="col-auto">
+    <button class="btn btn-primary">View</button>
+  </div>
+</form>
+
+<!-- Summary Totals -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <div class="text-muted small mb-1">Loan Disbursements</div>
+        <div class="fs-5 fw-bold text-danger">{{ "{:,.2f}".format(totals.disbursements) }}</div>
+        <div class="small text-muted">{{ disbursements|length }} loan(s)</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <div class="text-muted small mb-1">Loan Repayments</div>
+        <div class="fs-5 fw-bold text-success">{{ "{:,.2f}".format(totals.repayments) }}</div>
+        <div class="small text-muted">{{ repayments|length }} member(s)</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <div class="text-muted small mb-1">Savings Deposits</div>
+        <div class="fs-5 fw-bold text-success">{{ "{:,.2f}".format(totals.sav_deposits) }}</div>
+        <div class="small text-muted">{{ sav_deposits|length }} transaction(s)</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <div class="text-muted small mb-1">Savings Withdrawals</div>
+        <div class="fs-5 fw-bold text-warning">{{ "{:,.2f}".format(totals.sav_withdrawals) }}</div>
+        <div class="small text-muted">{{ sav_withdrawals|length }} transaction(s)</div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="alert {% if totals.net_cash_in >= 0 %}alert-success{% else %}alert-warning{% endif %} d-flex justify-content-between align-items-center py-2 mb-4">
+  <span class="fw-semibold">Net Cash In (Repayments + Deposits − Withdrawals − Disbursements)</span>
+  <span class="fs-5 fw-bold">{{ "{:,.2f}".format(totals.net_cash_in) }}</span>
+</div>
+
+<!-- Loan Disbursements -->
+{% if disbursements %}
+<div class="card mb-4 shadow-sm">
+  <div class="card-header bg-danger bg-opacity-10 fw-semibold">
+    <i class="bi bi-cash-coin me-2 text-danger"></i>Loan Disbursements — {{ "{:,.2f}".format(totals.disbursements) }}
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm table-hover mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>#</th><th>Group</th><th>Officer</th><th>Member</th>
+          <th>Passbook</th><th>Program</th><th>Method</th><th>Bank / Cheque</th><th class="text-end">Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in disbursements %}
+        <tr>
+          <td>{{ loop.index }}</td>
+          <td>{{ r.group_name }}</td>
+          <td>{{ r.officer_name }}</td>
+          <td>{{ r.member_name }}</td>
+          <td>{{ r.passbook_no }}</td>
+          <td>{{ r.program_name }}</td>
+          <td>{{ r.disbursement_method or 'CHEQUE' }}</td>
+          <td>
+            {% if r.bank_name %}{{ r.bank_name }}{% endif %}
+            {% if r.cheque_number %}<div class="small text-muted">{{ r.cheque_number }}</div>{% endif %}
+          </td>
+          <td class="text-end">{{ "{:,.2f}".format(r.amount) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot class="table-light fw-semibold">
+        <tr><td colspan="8" class="text-end">Total</td>
+            <td class="text-end">{{ "{:,.2f}".format(totals.disbursements) }}</td></tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<!-- Loan Repayments -->
+{% if repayments %}
+<div class="card mb-4 shadow-sm">
+  <div class="card-header bg-success bg-opacity-10 fw-semibold">
+    <i class="bi bi-arrow-down-circle me-2 text-success"></i>Loan Repayments — {{ "{:,.2f}".format(totals.repayments) }}
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm table-hover mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>#</th><th>Group</th><th>Officer</th><th>Member</th>
+          <th>Passbook</th><th>Program</th><th class="text-end">Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in repayments %}
+        <tr>
+          <td>{{ loop.index }}</td>
+          <td>{{ r.group_name }}</td>
+          <td>{{ r.officer_name }}</td>
+          <td>{{ r.member_name }}</td>
+          <td>{{ r.passbook_no }}</td>
+          <td>{{ r.program_name }}</td>
+          <td class="text-end">{{ "{:,.2f}".format(r.amount) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot class="table-light fw-semibold">
+        <tr><td colspan="6" class="text-end">Total</td>
+            <td class="text-end">{{ "{:,.2f}".format(totals.repayments) }}</td></tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<!-- Savings Deposits -->
+{% if sav_deposits %}
+<div class="card mb-4 shadow-sm">
+  <div class="card-header bg-primary bg-opacity-10 fw-semibold">
+    <i class="bi bi-piggy-bank me-2 text-primary"></i>Savings Deposits — {{ "{:,.2f}".format(totals.sav_deposits) }}
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm table-hover mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>#</th><th>Group</th><th>Officer</th><th>Member</th>
+          <th>Passbook</th><th>Account Type</th><th class="text-end">Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in sav_deposits %}
+        <tr>
+          <td>{{ loop.index }}</td>
+          <td>{{ r.group_name }}</td>
+          <td>{{ r.officer_name }}</td>
+          <td>{{ r.member_name }}</td>
+          <td>{{ r.passbook_no }}</td>
+          <td>{{ r.account_type }}</td>
+          <td class="text-end">{{ "{:,.2f}".format(r.amount) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot class="table-light fw-semibold">
+        <tr><td colspan="6" class="text-end">Total</td>
+            <td class="text-end">{{ "{:,.2f}".format(totals.sav_deposits) }}</td></tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<!-- Savings Withdrawals -->
+{% if sav_withdrawals %}
+<div class="card mb-4 shadow-sm">
+  <div class="card-header bg-warning bg-opacity-10 fw-semibold">
+    <i class="bi bi-arrow-up-circle me-2 text-warning"></i>Savings Withdrawals — {{ "{:,.2f}".format(totals.sav_withdrawals) }}
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm table-hover mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>#</th><th>Group</th><th>Officer</th><th>Member</th>
+          <th>Passbook</th><th>Account Type</th><th class="text-end">Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in sav_withdrawals %}
+        <tr>
+          <td>{{ loop.index }}</td>
+          <td>{{ r.group_name }}</td>
+          <td>{{ r.officer_name }}</td>
+          <td>{{ r.member_name }}</td>
+          <td>{{ r.passbook_no }}</td>
+          <td>{{ r.account_type }}</td>
+          <td class="text-end">{{ "{:,.2f}".format(r.amount) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot class="table-light fw-semibold">
+        <tr><td colspan="6" class="text-end">Total</td>
+            <td class="text-end">{{ "{:,.2f}".format(totals.sav_withdrawals) }}</td></tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% if not disbursements and not repayments and not sav_deposits and not sav_withdrawals %}
+<div class="alert alert-info">No transactions found for {{ rdate }}.</div>
+{% endif %}
+{% endblock %}

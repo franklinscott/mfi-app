@@ -1,0 +1,357 @@
+"""
+MFI Application - Microfinance Institution Management System
+Refactored for security, maintainability, and error handling.
+"""
+from flask import Flask, render_template, request, redirect, url_for, session, flash, jsonify
+from werkzeug.security import generate_password_hash, check_password_hash
+from functools import wraps
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+import json
+import logging
+
+# Import configuration and utilities
+from config import get_config
+from logger_config import get_logger
+from db import (
+    get_db, rows, row, scalar, execute, insert, db_transaction,
+    _insert_c, _execute_c, DatabaseError
+)
+from validators import (
+    ValidationError, validate_not_empty, validate_positive_number,
+    handle_database_error, login_required, admin_required, error_response, success_response
+)
+from utils import (
+    add_months, DAYS, MONTHS, fmt_currency, fmt_date, calculate_age,
+    parse_decimal, calculate_loan_metrics, sanitize_string
+)
+
+# Initialize Flask app
+app = Flask(__name__)
+config = get_config()
+app.config.from_object(config)
+app.secret_key = config.FLASK_SECRET_KEY
+
+# Setup logging
+logger = get_logger(__name__)
+
+# ── Schema migrations ─────────────────────────────────────────────────────────
+
+def log_action(action, details=''):
+    """Log audit action."""
+    try:
+        insert("INSERT INTO audit_log(username,action,details) VALUES(?,?,?)",
+               (session.get('username', '?'), action, details))
+    except Exception as e:
+        logger.error(f"Failed to log action '{action}': {str(e)}")
+
+
+def _ensure_schema():
+    """Auto-apply schema migrations to existing database."""
+    try:
+        with get_db() as c:
+            c.autocommit = True
+            cur = c.cursor()
+        migrations = [
+            # holidays table
+            """
+            IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name='holidays')
+            CREATE TABLE holidays (
+                id INT IDENTITY PRIMARY KEY,
+                date DATE NOT NULL UNIQUE,
+                description NVARCHAR(200),
+                created_by NVARCHAR(50),
+                created_at DATETIME NOT NULL DEFAULT GETDATE()
+            )
+            """,
+            # minimum_deposit column on savings_accounts
+            """
+            IF NOT EXISTS (
+                SELECT 1 FROM sys.columns
+                WHERE object_id=OBJECT_ID('savings_accounts')
+                  AND name='minimum_deposit'
+            )
+            ALTER TABLE savings_accounts
+                ADD minimum_deposit DECIMAL(18,2) NOT NULL DEFAULT 0
+            """,
+            # officer_id column on users
+            """
+            IF NOT EXISTS (
+                SELECT 1 FROM sys.columns
+                WHERE object_id=OBJECT_ID('users') AND name='officer_id'
+            )
+            ALTER TABLE users
+                ADD officer_id INT NULL REFERENCES program_officers(id)
+            """,
+            # photo column on members
+            """
+            IF NOT EXISTS (
+                SELECT 1 FROM sys.columns
+                WHERE object_id=OBJECT_ID('members') AND name='photo'
+            )
+            ALTER TABLE members ADD photo NVARCHAR(100) NULL
+            """,
+            # Allow group_id to be NULL for individual (non-group) members
+            """
+            DECLARE @fk NVARCHAR(200)
+            SELECT @fk = name FROM sys.foreign_keys
+              WHERE parent_object_id = OBJECT_ID('members')
+                AND referenced_object_id = OBJECT_ID('groups')
+            IF @fk IS NOT NULL EXEC('ALTER TABLE members DROP CONSTRAINT [' + @fk + ']')
+            IF EXISTS (
+                SELECT 1 FROM sys.columns
+                WHERE object_id=OBJECT_ID('members') AND name='group_id' AND is_nullable=0
+            )
+                ALTER TABLE members ALTER COLUMN group_id INT NULL
+            IF NOT EXISTS (
+                SELECT 1 FROM sys.foreign_keys
+                WHERE parent_object_id=OBJECT_ID('members')
+                  AND referenced_object_id=OBJECT_ID('groups')
+            )
+                ALTER TABLE members ADD CONSTRAINT FK_members_group
+                    FOREIGN KEY (group_id) REFERENCES groups(id)
+            """,
+            # Allow group_id to be NULL on loan_accounts (individual loans have no group)
+            """
+            DECLARE @fk2 NVARCHAR(200)
+            SELECT @fk2 = name FROM sys.foreign_keys
+              WHERE parent_object_id = OBJECT_ID('loan_accounts')
+                AND referenced_object_id = OBJECT_ID('groups')
+            IF @fk2 IS NOT NULL EXEC('ALTER TABLE loan_accounts DROP CONSTRAINT [' + @fk2 + ']')
+            IF EXISTS (
+                SELECT 1 FROM sys.columns
+                WHERE object_id=OBJECT_ID('loan_accounts') AND name='group_id' AND is_nullable=0
+            )
+                ALTER TABLE loan_accounts ALTER COLUMN group_id INT NULL
+            IF NOT EXISTS (
+                SELECT 1 FROM sys.foreign_keys
+                WHERE parent_object_id=OBJECT_ID('loan_accounts')
+                  AND referenced_object_id=OBJECT_ID('groups')
+            )
+                ALTER TABLE loan_accounts ADD CONSTRAINT FK_loanaccounts_group
+                    FOREIGN KEY (group_id) REFERENCES groups(id)
+            """,
+            # loan_type on loan_accounts: GROUP or INDIVIDUAL
+            """
+            IF NOT EXISTS (
+                SELECT 1 FROM sys.columns
+                WHERE object_id=OBJECT_ID('loan_accounts') AND name='loan_type'
+            )
+            ALTER TABLE loan_accounts ADD loan_type NVARCHAR(10) NOT NULL DEFAULT 'GROUP'
+            """,
+            # program_officers: make legacy 'code' nullable + drop UNIQUE
+            """
+            DECLARE @uc NVARCHAR(200)
+            SELECT @uc = kc.name
+            FROM sys.key_constraints kc
+            JOIN sys.index_columns ic ON ic.object_id=kc.parent_object_id AND ic.index_id=kc.unique_index_id
+            JOIN sys.columns col ON col.object_id=ic.object_id AND col.column_id=ic.column_id
+            WHERE kc.type='UQ' AND kc.parent_object_id=OBJECT_ID('program_officers') AND col.name='code'
+            IF @uc IS NOT NULL EXEC('ALTER TABLE program_officers DROP CONSTRAINT [' + @uc + ']')
+            """,
+            """
+            IF EXISTS (
+                SELECT 1 FROM sys.columns
+                WHERE object_id=OBJECT_ID('program_officers') AND name='code' AND is_nullable=0
+            )
+            ALTER TABLE program_officers ALTER COLUMN code INT NULL
+            """,
+            # program_officers: email + is_active
+            """
+            IF NOT EXISTS (
+                SELECT 1 FROM sys.columns
+                WHERE object_id=OBJECT_ID('program_officers') AND name='email'
+            )
+            ALTER TABLE program_officers ADD email NVARCHAR(100) NULL
+            """,
+            """
+            IF NOT EXISTS (
+                SELECT 1 FROM sys.columns
+                WHERE object_id=OBJECT_ID('program_officers') AND name='is_active'
+            )
+            ALTER TABLE program_officers ADD is_active BIT NOT NULL DEFAULT 1
+            """,
+            # groups: meeting_place
+            """
+            IF NOT EXISTS (
+                SELECT 1 FROM sys.columns
+                WHERE object_id=OBJECT_ID('groups') AND name='meeting_place'
+            )
+            ALTER TABLE groups ADD meeting_place NVARCHAR(200) NULL
+            """,
+            # programs: make short_name nullable
+            """
+            IF EXISTS (
+                SELECT 1 FROM sys.columns
+                WHERE object_id=OBJECT_ID('programs') AND name='short_name' AND is_nullable=0
+            )
+            ALTER TABLE programs ALTER COLUMN short_name NVARCHAR(30) NULL
+            """,
+            # repayment_frequency on loan_accounts
+            """
+            IF NOT EXISTS (
+                SELECT 1 FROM sys.columns
+                WHERE object_id=OBJECT_ID('loan_accounts') AND name='repayment_frequency'
+            )
+            ALTER TABLE loan_accounts ADD repayment_frequency NVARCHAR(10) NOT NULL DEFAULT 'WEEKLY'
+            """,
+            # fee_transactions
+            """
+            IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name='fee_transactions')
+            CREATE TABLE fee_transactions (
+                id INT IDENTITY PRIMARY KEY,
+                member_id INT NOT NULL REFERENCES members(id),
+                loan_id INT NULL REFERENCES loan_accounts(id),
+                fee_type NVARCHAR(20) NOT NULL,
+                amount DECIMAL(18,2) NOT NULL,
+                trans_date DATE NOT NULL,
+                created_by NVARCHAR(50),
+                created_at DATETIME NOT NULL DEFAULT GETDATE()
+            )
+            """,
+            # group_fund_transactions
+            """
+            IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name='group_fund_transactions')
+            CREATE TABLE group_fund_transactions (
+                id INT IDENTITY PRIMARY KEY,
+                group_id INT NOT NULL REFERENCES groups(id),
+                member_id INT NOT NULL REFERENCES members(id),
+                loan_id INT NOT NULL REFERENCES loan_accounts(id),
+                trans_date DATE NOT NULL,
+                amount DECIMAL(18,2) NOT NULL,
+                description NVARCHAR(200),
+                created_by NVARCHAR(50),
+                created_at DATETIME NOT NULL DEFAULT GETDATE()
+            )
+            """,
+            # groups.group_fund_balance
+            """
+            IF NOT EXISTS (
+                SELECT 1 FROM sys.columns
+                WHERE object_id=OBJECT_ID('groups') AND name='group_fund_balance'
+            )
+            ALTER TABLE groups ADD group_fund_balance DECIMAL(18,2) NOT NULL DEFAULT 0
+            """,
+            # programs.max_loan_amount
+            """
+            IF NOT EXISTS (
+                SELECT 1 FROM sys.columns
+                WHERE object_id=OBJECT_ID('programs') AND name='max_loan_amount'
+            )
+            ALTER TABLE programs ADD max_loan_amount DECIMAL(18,2) NULL
+            """,
+            # loan_accounts.group_fund_weekly
+            """
+            IF NOT EXISTS (
+                SELECT 1 FROM sys.columns
+                WHERE object_id=OBJECT_ID('loan_accounts') AND name='group_fund_weekly'
+            )
+            ALTER TABLE loan_accounts ADD group_fund_weekly DECIMAL(18,2) NOT NULL DEFAULT 0
+            """,
+            # programs.insurance_rate
+            """
+            IF NOT EXISTS (
+                SELECT 1 FROM sys.columns
+                WHERE object_id=OBJECT_ID('programs') AND name='insurance_rate'
+            )
+            ALTER TABLE programs ADD insurance_rate DECIMAL(5,2) NOT NULL DEFAULT 1
+            """,
+        ]
+            migrations = [
+
+def fmt(v):
+    if v is None:
+        return ''
+    if isinstance(v, Decimal):
+        return f'{v:,.2f}'
+    return v
+
+# ── Auth ──────────────────────────────────────────────────────────────────────
+
+def login_required(f):
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if 'user_id' not in session:
+            return redirect(url_for('login', next=request.path))
+        return f(*args, **kwargs)
+    return decorated
+
+def admin_required(f):
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if session.get('role') != 'admin':
+            flash('Administrator access required.', 'danger')
+            return redirect(url_for('dashboard'))
+        return f(*args, **kwargs)
+    return decorated
+
+def my_officer_id():
+    """Returns None for admin/manager (unrestricted); officer_id for Program Officers."""
+    role = session.get('role')
+    if role in ('admin', 'manager'):
+        return None
+    return session.get('officer_id')
+
+# ── Shared loan helper (used by working_day, loans, and collection) ───────────
+
+def _apply_loan_repayment(loan_id, loan, amount, rdate, desc):
+    """Apply a cash payment to a loan, filling earliest pending installments first."""
+    remaining = amount
+    pending = rows("""
+        SELECT * FROM loan_schedule WHERE loan_id=? AND status != 1
+        ORDER BY installment_no
+    """, (loan_id,))
+    for s in pending:
+        if remaining <= 0:
+            break
+        due_amt  = float(s['installment_amount']) - float(s['paid_amount'])
+        applied  = min(remaining, due_amt)
+        new_paid = float(s['paid_amount']) + applied
+        new_status = 1 if new_paid >= float(s['installment_amount']) else 2
+        execute("""
+            UPDATE loan_schedule SET paid_amount=?, status=?,
+              paid_date=CASE WHEN ?=1 THEN ? ELSE paid_date END
+            WHERE id=?
+        """, (new_paid, new_status, new_status, rdate, s['id']))
+        remaining -= applied
+
+    total_paid  = float(scalar("SELECT ISNULL(SUM(paid_amount),0) FROM loan_schedule WHERE loan_id=?", (loan_id,)) or 0)
+    disbursed   = float(loan.get('disbursed_amount') or 0)
+    interest    = float(loan.get('interest_rate') or 0)
+    total_due   = disbursed + disbursed * interest / 100
+    outstanding = max(0, total_due - total_paid)
+    overdue_amt = scalar("""
+        SELECT ISNULL(SUM(installment_amount - paid_amount), 0) FROM loan_schedule
+        WHERE loan_id=? AND due_date < GETDATE() AND status != 1
+    """, (loan_id,))
+    all_pending = int(scalar("SELECT COUNT(*) FROM loan_schedule WHERE loan_id=? AND status != 1", (loan_id,)) or 0)
+    new_status  = 2 if all_pending == 0 else 1
+    execute("UPDATE loan_accounts SET outstanding=?, overdue_amount=?, status=? WHERE id=?",
+            (outstanding, overdue_amt or 0, new_status, loan_id))
+    insert("""
+        INSERT INTO loan_transactions(loan_id, trans_date, credit, description, created_by)
+        VALUES(?,?,?,?,?)
+    """, (loan_id, rdate, amount, desc, session['username']))
+
+# ── Template helpers ──────────────────────────────────────────────────────────
+
+@app.template_filter('currency')
+def currency(v):
+    try: return f'{float(v):,.2f}'
+    except: return v or '0.00'
+
+@app.template_filter('date_fmt')
+def date_fmt(v):
+    if not v: return ''
+    if hasattr(v, 'strftime'): return v.strftime('%d %b %Y')
+    try: return datetime.strptime(str(v)[:10], '%Y-%m-%d').strftime('%d %b %Y')
+    except: return str(v)[:10]
+
+@app.context_processor
+def inject_globals():
+    wd = None
+    if 'user_id' in session:
+        try: wd = row("SELECT * FROM working_days WHERE status=1")
+        except: pass
+    return dict(current_wd=wd, today=date.today().isoformat())
+

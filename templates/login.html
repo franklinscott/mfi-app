@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Login - {{ company.company_name if company else 'MicroFinance' }}</title>
+<meta name="theme-color" content="#1a2236">
+<link rel="manifest" href="{{ url_for('manifest') }}">
+<link rel="icon" href="{{ url_for('static', filename='img/app-icon.svg') }}" type="image/svg+xml">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/bootstrap.min.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/bootstrap-icons.min.css') }}">
+<style>
+  body { background: #1a2236; min-height: 100vh; display:flex; align-items:center; justify-content:center; padding: 1rem; }
+  .login-card {
+    background: #fff; border-radius: 12px; padding: 2.25rem 2rem;
+    width: 100%; max-width: 380px; box-shadow: 0 8px 40px rgba(0,0,0,.35);
+  }
+  .brand { font-size: 1.35rem; font-weight: 700; color: #1a2236; text-align:center; margin-bottom: .25rem; }
+  .subbrand { text-align:center; color:#6b7280; font-size:.85rem; margin-bottom: 1.4rem; }
+</style>
+</head>
+<body>
+<div class="login-card">
+  <div class="brand">{{ company.company_name if company else 'MicroFinance' }}</div>
+  {% if company and (company.address or company.phone) %}
+  <div class="subbrand">
+    {{ company.address or '' }}{% if company.address and company.phone %} | {% endif %}{{ company.phone or '' }}
+  </div>
+  {% else %}
+  <div class="subbrand">Microfinance Operations System</div>
+  {% endif %}
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, msg in messages %}
+      <div class="alert alert-{{ category }} py-2 small">{{ msg }}</div>
+    {% endfor %}
+  {% endwith %}
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="mb-3">
+      <label class="form-label fw-semibold">Username</label>
+      <input name="username" type="text" class="form-control" autofocus required>
+    </div>
+    <div class="mb-4">
+      <label class="form-label fw-semibold">Password</label>
+      <input name="password" type="password" class="form-control" required>
+    </div>
+    <button type="submit" class="btn btn-primary w-100 fw-semibold">
+      <i class="bi bi-box-arrow-in-right me-1"></i> Sign In
+    </button>
+  </form>
+</div>
+<script src="{{ url_for('static', filename='js/bootstrap.bundle.min.js') }}"></script>
+</body>
+</html>

@@ -1,0 +1,152 @@
+{% extends 'base.html' %}
+{% block title %}Overdue Report{% endblock %}
+{% block page_title %}Daily Overdue Report — {{ wd.date | date_fmt if wd else '' }}{% endblock %}
+
+{% block topbar_actions %}
+{% if overdue %}
+<button form="overdueForm" type="submit" class="btn btn-sm btn-success no-print">
+  <i class="bi bi-save me-1"></i>Save All
+</button>
+{% endif %}
+<button onclick="window.print()" class="btn btn-sm btn-outline-secondary no-print">
+  <i class="bi bi-printer me-1"></i>Print
+</button>
+{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-header bg-white py-3 d-flex align-items-center gap-2">
+    <span class="fw-semibold">Overdue Installments</span>
+    <span class="badge bg-danger">{{ overdue | length }} record(s)</span>
+    {% if overdue %}
+    <span class="ms-auto text-muted small no-print">Enter payment amounts and/or remarks, then click Save All.</span>
+    {% endif %}
+  </div>
+  <div class="card-body p-0">
+    <form method="post" action="{{ url_for('save_overdue_all') }}" id="overdueForm">
+      <table class="table table-hover mb-0">
+        <thead class="table-light">
+          <tr>
+            <th class="ps-3">Member</th>
+            <th>Group</th>
+            <th>Loan #</th>
+            <th>Due Date</th>
+            <th class="text-end">Installment</th>
+            <th class="text-end">Paid</th>
+            <th class="text-end">Balance</th>
+            <th class="text-center no-print" style="width:110px">Pay Now</th>
+            <th class="no-print" style="min-width:200px">
+              Remarks
+              <button type="button" class="btn btn-xs btn-outline-secondary ms-2 no-print"
+                      style="font-size:.7rem;padding:1px 6px;"
+                      onclick="fillAllEmpty()" title="Type a remark in any row first, then click to copy it to all empty rows">
+                Fill empty↓
+              </button>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in overdue %}
+          <tr>
+            <td class="ps-3 fw-semibold">{{ r.member_name }}
+              <div class="text-muted" style="font-size:.75rem;">PB#{{ r.passbook_no }}</div>
+            </td>
+            <td>{{ r.group_name }}</td>
+            <td>{{ r.loan_id }}</td>
+            <td>{{ r.due_date | date_fmt }}</td>
+            <td class="text-end">{{ r.installment_amount | currency }}</td>
+            <td class="text-end">{{ r.paid_amount | currency }}</td>
+            <td class="text-end text-danger fw-semibold">{{ r.overdue_amt | currency }}</td>
+            <td class="text-center no-print">
+              <input type="number" step="0.01" min="0"
+                     name="pay_{{ r.loan_id }}"
+                     placeholder="{{ r.overdue_amt | round(2) }}"
+                     class="form-control form-control-sm text-end pay-input"
+                     style="width:100px;"
+                     title="Amount to pay now">
+            </td>
+            <td class="no-print">
+              <input type="text" name="comment_{{ r.schedule_id }}"
+                     value="{{ r.comments or '' }}"
+                     class="form-control form-control-sm comment-input
+                            {% if not r.comments %}border-warning{% endif %}"
+                     placeholder="Select or type…"
+                     list="overdueReasons"
+                     autocomplete="off">
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="9" class="text-center text-muted py-4">No overdue records for this day.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </form>
+  </div>
+</div>
+
+<!-- Pre-defined overdue reasons (must be inside content block to render) -->
+<datalist id="overdueReasons">
+  <option value="Illness / Sickness">
+  <option value="Death of member">
+  <option value="Death of spouse">
+  <option value="Escaped / Fled area">
+  <option value="Business failure">
+  <option value="Travel — out of town">
+  <option value="Partial payment made">
+  <option value="Promise to pay next week">
+  <option value="Crop failure / Farm loss">
+  <option value="Natural disaster">
+  <option value="Job loss / Unemployment">
+  <option value="Disputed amount">
+  <option value="Refused to pay">
+  <option value="Member cannot be located">
+  <option value="Maternity leave">
+  <option value="Group solidarity — held">
+</datalist>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const comments = document.querySelectorAll('.comment-input');
+
+// Tab / Enter moves to next comment row quickly
+comments.forEach((inp, i) => {
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (i < comments.length - 1) comments[i + 1].focus();
+    }
+  });
+  // Remove orange border once filled
+  inp.addEventListener('input', function() {
+    this.classList.toggle('border-warning', !this.value.trim());
+  });
+});
+
+// Fill all empty rows with the first non-empty remark found
+function fillAllEmpty() {
+  let src = '';
+  comments.forEach(inp => { if (!src && inp.value.trim()) src = inp.value.trim(); });
+  if (!src) { alert('Type a remark in at least one row first.'); return; }
+  let filled = 0;
+  comments.forEach(inp => {
+    if (!inp.value.trim()) {
+      inp.value = src;
+      inp.classList.remove('border-warning');
+      filled++;
+    }
+  });
+  if (filled) document.querySelector('button[form=overdueForm]')?.focus();
+}
+
+// Pay-input Enter moves to next
+document.querySelectorAll('.pay-input').forEach((inp, i, all) => {
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (i < all.length - 1) all[i + 1].focus();
+    }
+  });
+});
+</script>
+{% endblock %}

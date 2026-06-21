@@ -1,0 +1,200 @@
+{% extends 'base.html' %}
+{% block title %}Passbook — {{ m.name }}{% endblock %}
+{% block page_title %}Member Passbook Statement{% endblock %}
+
+{% block topbar_actions %}
+<button onclick="window.print()" class="btn btn-sm btn-outline-secondary no-print">
+  <i class="bi bi-printer me-1"></i>Print
+</button>
+{% endblock %}
+
+{% block head %}
+<style>
+  @media print {
+    .no-print { display: none !important; }
+    .card { border: 1px solid #ccc !important; }
+    .card-header { background: #f5f5f5 !important; color: #000 !important; }
+    body { font-size: 11px; }
+  }
+  .running-bal { font-size: .8rem; color: #555; }
+</style>
+{% endblock %}
+
+{% block content %}
+<!-- Member header -->
+<div class="card mb-3">
+  <div class="card-body py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div>
+      <span class="fw-bold fs-5">{{ m.name }}</span>
+      <span class="badge bg-secondary ms-2">PB#{{ m.passbook_no }}</span>
+      {% if m.group_name %}<span class="text-muted ms-2 small">{{ m.group_name }}</span>{% endif %}
+    </div>
+    <div>
+      <a href="{{ url_for('member_view', id=m.id) }}" class="btn btn-sm btn-outline-secondary no-print">
+        <i class="bi bi-person me-1"></i>Profile
+      </a>
+    </div>
+  </div>
+</div>
+
+{% for loan in loans %}
+<div class="card mb-3">
+  <div class="card-header bg-primary text-white py-2 d-flex justify-content-between align-items-center">
+    <span>
+      <i class="bi bi-bank me-1"></i>
+      <strong>{{ loan.program_name }}</strong> — Cycle {{ loan.cycle }}
+    </span>
+    <span class="small">
+      Disbursed: {{ loan.disbursed_date | date_fmt }} &nbsp;|&nbsp;
+      Amount: {{ loan.disbursed_amount | currency }} &nbsp;|&nbsp;
+      Outstanding: {{ loan.outstanding | currency }}
+      {% if loan.status != 1 %}
+      <span class="badge bg-success ms-1">Closed</span>
+      {% endif %}
+    </span>
+  </div>
+  <div class="card-body p-0">
+    {% if loan.txns %}
+    <table class="table table-sm mb-0">
+      <thead class="table-light">
+        <tr>
+          <th class="ps-3">Date</th>
+          <th>Description</th>
+          <th class="text-end">Disbursed</th>
+          <th class="text-end">Repaid</th>
+          <th class="text-end">Balance</th>
+          <th class="pe-3">By</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for t in loan.txns %}
+        <tr>
+          <td class="ps-3">{{ t.trans_date | date_fmt }}</td>
+          <td>{{ t.description or '—' }}</td>
+          <td class="text-end">{{ t.debit | currency if t.debit else '—' }}</td>
+          <td class="text-end text-success">{{ t.credit | currency if t.credit else '—' }}</td>
+          <td class="text-end running-bal">{{ t.balance | currency }}</td>
+          <td class="pe-3 text-muted small">{{ t.created_by }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="text-muted small px-3 py-2 mb-0">No transactions recorded.</p>
+    {% endif %}
+  </div>
+</div>
+{% endfor %}
+
+{% for sa in sav_accts %}
+<div class="card mb-3">
+  <div class="card-header py-2 d-flex justify-content-between align-items-center"
+       style="background:{% if sa.program_type=='SECURITY' %}#fff3cd{% else %}#d1e7dd{% endif %}">
+    <span class="fw-semibold">
+      <i class="bi bi-piggy-bank me-1"></i>{{ sa.program_name }}
+    </span>
+    <span class="small">
+      Opened: {{ sa.opened_date | date_fmt }} &nbsp;|&nbsp;
+      Balance: <strong>{{ sa.balance | currency }}</strong>
+    </span>
+  </div>
+  <div class="card-body p-0">
+    {% if sa.txns %}
+    <table class="table table-sm mb-0">
+      <thead class="table-light">
+        <tr>
+          <th class="ps-3">Date</th>
+          <th>Description</th>
+          <th class="text-end">Withdrawal</th>
+          <th class="text-end">Deposit</th>
+          <th class="text-end">Balance</th>
+          <th class="pe-3">By</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for t in sa.txns %}
+        <tr>
+          <td class="ps-3">{{ t.trans_date | date_fmt }}</td>
+          <td>{{ t.description or '—' }}</td>
+          <td class="text-end text-danger">{{ t.debit | currency if t.debit else '—' }}</td>
+          <td class="text-end text-success">{{ t.credit | currency if t.credit else '—' }}</td>
+          <td class="text-end running-bal">{{ t.balance | currency }}</td>
+          <td class="pe-3 text-muted small">{{ t.created_by }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="text-muted small px-3 py-2 mb-0">No transactions recorded.</p>
+    {% endif %}
+  </div>
+</div>
+{% endfor %}
+
+{% if gf_txns %}
+<div class="card mb-3">
+  <div class="card-header bg-warning bg-opacity-25 py-2 fw-semibold">
+    <i class="bi bi-people-fill me-1"></i>Group Fund Contributions
+  </div>
+  <div class="card-body p-0">
+    <table class="table table-sm mb-0">
+      <thead class="table-light">
+        <tr>
+          <th class="ps-3">Date</th>
+          <th>Cycle</th>
+          <th>Description</th>
+          <th class="text-end pe-3">Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for t in gf_txns %}
+        <tr>
+          <td class="ps-3">{{ t.trans_date | date_fmt }}</td>
+          <td class="text-muted small">Cycle {{ t.cycle }}</td>
+          <td>{{ t.description or 'Group fund' }}</td>
+          <td class="text-end pe-3">{{ t.amount | currency }}</td>
+        </tr>
+        {% endfor %}
+        <tr class="table-secondary fw-semibold">
+          <td colspan="3" class="ps-3">Total Group Fund</td>
+          <td class="text-end pe-3">{{ gf_txns | sum(attribute='amount') | currency }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% if fees %}
+<div class="card mb-3">
+  <div class="card-header bg-light py-2 fw-semibold">
+    <i class="bi bi-receipt me-1"></i>Fees Charged
+  </div>
+  <div class="card-body p-0">
+    <table class="table table-sm mb-0">
+      <thead class="table-light">
+        <tr>
+          <th class="ps-3">Date</th>
+          <th>Type</th>
+          <th class="text-end pe-3">Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% set labels = {'PASSBOOK':'Passbook Fee','ADMISSION':'Admission Fee','LOAN_INSURANCE':'Loan Insurance'} %}
+        {% for f in fees %}
+        <tr>
+          <td class="ps-3">{{ f.trans_date | date_fmt }}</td>
+          <td>{{ labels.get(f.fee_type, f.fee_type) }}</td>
+          <td class="text-end pe-3">{{ f.amount | currency }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% if not loans and not sav_accts %}
+<div class="alert alert-secondary">No loan or savings records found for this member.</div>
+{% endif %}
+{% endblock %}

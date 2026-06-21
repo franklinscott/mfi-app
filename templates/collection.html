@@ -1,0 +1,355 @@
+{% extends 'base.html' %}
+{% block title %}Group Collection{% endblock %}
+{% block page_title %}Group Collection Sheet{% endblock %}
+
+{% block topbar_actions %}
+{% if sheet %}
+<button form="collectionForm" type="submit" class="btn btn-sm btn-success no-print">
+  <i class="bi bi-save me-1"></i>Save Collection
+</button>
+<button type="button" onclick="toggleView()" id="viewToggle" class="btn btn-sm btn-outline-secondary no-print"
+        title="Switch between table and card layout">
+  <i class="bi bi-grid-3x2-gap me-1"></i>Card View
+</button>
+<button type="button" onclick="window.print()" class="btn btn-sm btn-outline-secondary no-print">
+  <i class="bi bi-printer me-1"></i>Print
+</button>
+{% endif %}
+{% endblock %}
+
+{% block head %}
+<style>
+  .col-sheet { min-width: 130px; }
+  .input-collect { width: 120px; text-align: right; padding: 3px 6px; font-size: .9rem; }
+  .overdue-row td { background: #fff8e1; }
+  tfoot td { font-weight: 600; }
+  #cardView { display: none; }
+  body.card-mode #cardView { display: block; }
+  body.card-mode #tableView { display: none; }
+  .member-card .card-header { font-size: .88rem; }
+  .member-card label {
+    font-size: .75rem; color: #6b7a99; font-weight: 600;
+    text-transform: uppercase; margin-bottom: 2px;
+  }
+  @media (max-width: 767px) {
+    #cardView { display: block !important; }
+    #tableView { display: none !important; }
+  }
+  @media print {
+    .input-collect { border: none; background: transparent; }
+    .no-print { display: none !important; }
+    #cardView { display: none !important; }
+    #tableView { display: block !important; }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="card mb-3 no-print">
+  <div class="card-body py-2">
+    <form class="d-flex gap-2 flex-wrap align-items-end" method="get">
+      <div>
+        <label class="form-label mb-1 fw-semibold small">Group</label>
+        <select name="group_id" class="form-select form-select-sm" style="min-width:220px;" onchange="this.form.submit()">
+          <option value="">-- Select Group --</option>
+          {% for g in groups %}
+          <option value="{{ g.id }}" {% if group_id and group_id|int==g.id %}selected{% endif %}>{{ g.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="form-label mb-1 fw-semibold small">Date</label>
+        <input name="date" type="date" class="form-control form-control-sm" value="{{ cdate }}" onchange="this.form.submit()">
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if is_holiday %}
+<div class="alert alert-danger d-flex align-items-center gap-2 mb-3">
+  <i class="bi bi-calendar-x fs-5"></i>
+  <div>
+    <strong>Holiday - {{ is_holiday.date | date_fmt }}</strong>
+    {% if is_holiday.description %}: {{ is_holiday.description }}{% endif %}<br>
+    <small>No payment collection is required from members today. Installments due on this date are rescheduled.</small>
+  </div>
+</div>
+{% endif %}
+
+{% if grp %}
+<div class="d-flex justify-content-between align-items-start mb-3">
+  <div>
+    <h5 class="fw-bold mb-0">{{ grp.name }}</h5>
+    <div class="text-muted small">
+      Officer: <strong>{{ grp.officer_name }}</strong> |
+      Meeting Day: <strong>{{ grp.meeting_day_name }}</strong> |
+      Date: <strong>{{ cdate | date_fmt }}</strong>
+    </div>
+  </div>
+</div>
+
+{% if sheet %}
+<form method="post" id="collectionForm">
+  <input type="hidden" name="group_id" value="{{ group_id }}">
+  <input type="hidden" name="cdate" value="{{ cdate }}">
+
+  <div class="d-flex align-items-center gap-3 mb-3 no-print">
+    <label class="fw-semibold small mb-0">OR Number</label>
+    <input name="or_number" type="text" class="form-control form-control-sm" style="max-width:160px"
+           placeholder="e.g. 0153336" title="Official Receipt Number for this collection session">
+    <span class="text-muted small">Optional receipt/voucher number</span>
+  </div>
+
+  <div id="tableView">
+    <div class="card">
+      <div class="table-responsive">
+        <table class="table table-sm table-bordered mb-0" id="sheetTable">
+          <thead class="table-dark">
+            <tr>
+              <th class="ps-2" style="width:60px">PB#</th>
+              <th>Member Name / Husband</th>
+              <th class="text-center col-sheet bg-success bg-opacity-25">Repay Today</th>
+              <th class="text-center col-sheet bg-info bg-opacity-25">Security Deposit</th>
+              <th class="text-end col-sheet bg-primary bg-opacity-25">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in sheet %}
+            {% set sec_acct = row.savings | selectattr('program_type','eq','SECURITY') | first | default(None) %}
+            <tr {% if row.overdue_amount > 0 %}class="overdue-row"{% endif %}>
+              <td class="ps-2 fw-bold">{{ row.passbook_no }}</td>
+              <td>
+                <span class="fw-semibold">{{ row.member_name }}</span>
+                {% if row.father_name %}<span class="text-muted">/{{ row.father_name }}</span>{% endif %}
+              </td>
+              {% if row.loan_id %}
+              <td class="text-center">
+                <input type="number" step="0.01" min="0"
+                       name="loan_{{ row.loan_id }}"
+                       value="{{ row.to_collect | round(2) }}"
+                       class="form-control form-control-sm input-collect collect-input"
+                       data-col="loan" data-row="{{ loop.index }}"
+                       title="Due today left: {{ row.due_left | currency }}. Installment: {{ row.installment_amount | currency }}. Outstanding: {{ row.outstanding | currency }}. Overdue: {{ row.overdue_amount | currency }}. Already paid today: {{ row.collected_today | currency }}.">
+              </td>
+              {% else %}
+              <td class="text-muted text-center small">No active loan</td>
+              {% endif %}
+              {% if sec_acct %}
+              <td class="text-center">
+                <input type="number" step="0.01" min="0"
+                       name="sec_{{ sec_acct.savings_id }}"
+                       value="0"
+                       class="form-control form-control-sm input-collect collect-input"
+                       data-col="sec" data-row="{{ loop.index }}"
+                       title="Security left: {{ row.sec_left | currency }}. Weekly security due: {{ row.sec_weekly | currency }}. Security balance: {{ row.sec_balance | currency }}. Target: {{ row.sec_target | currency }}. Paid today: {{ row.sec_deposited_today | currency }}.">
+              </td>
+              {% else %}
+              <td class="text-muted text-center small">--</td>
+              {% endif %}
+              <td class="text-end fw-semibold text-primary" id="rowTotal{{ loop.index }}">--</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+          <tfoot class="table-secondary">
+            <tr>
+              <td colspan="2" class="ps-2 fw-semibold">TOTAL ({{ sheet | length }})</td>
+              <td class="text-end fw-bold" id="totalLoan">0.00</td>
+              <td class="text-end fw-bold" id="totalSec">0.00</td>
+              <td class="text-end fw-bold text-success" id="totalNet">0.00</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div id="cardView">
+    <div class="row g-2">
+      {% for row in sheet %}
+      {% set sec_acct = row.savings | selectattr('program_type','eq','SECURITY') | first | default(None) %}
+      <div class="col-12 col-sm-6 col-xl-4">
+        <div class="card member-card {% if row.overdue_amount > 0 %}border-warning{% endif %} h-100">
+          <div class="card-header d-flex justify-content-between align-items-center py-2">
+            <div>
+              <span class="fw-bold">{{ row.member_name }}</span>
+              <span class="text-muted ms-1 small">PB#{{ row.passbook_no }}</span>
+            </div>
+            {% if row.loan_id %}
+            <span class="badge bg-light text-dark" title="Outstanding: {{ row.outstanding | currency }}">Loan</span>
+            {% endif %}
+          </div>
+          <div class="card-body py-2 px-3">
+            {% if row.loan_id %}
+            <div class="mb-2">
+              <label>Repay Today</label>
+              <input type="number" step="0.01" min="0"
+                     data-link="loan_{{ row.loan_id }}"
+                     value="{{ row.to_collect | round(2) }}"
+                     class="form-control form-control-sm text-end card-sync"
+                     title="Due today left: {{ row.due_left | currency }}. Outstanding: {{ row.outstanding | currency }}.">
+            </div>
+            {% else %}
+            <p class="text-muted small mb-2">No active loan</p>
+            {% endif %}
+              {% if sec_acct %}
+            <div class="mb-2">
+              <label>Security Deposit</label>
+              <input type="number" step="0.01" min="0"
+                     data-link="sec_{{ sec_acct.savings_id }}"
+                     value="0"
+                     class="form-control form-control-sm text-end card-sync"
+                     title="Security left: {{ row.sec_left | currency }}. Weekly security due: {{ row.sec_weekly | currency }}. Security balance: {{ row.sec_balance | currency }}.">
+            </div>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="d-flex gap-3 mt-3 no-print">
+    <button type="submit" class="btn btn-success">
+      <i class="bi bi-save me-1"></i>Save All Collections
+    </button>
+    <div class="ms-auto small text-muted pt-2">
+      Grand Total: <strong id="grandTotal">0.00</strong>
+    </div>
+  </div>
+</form>
+{% else %}
+<div class="alert alert-info">No active members found for this group.</div>
+{% endif %}
+
+{% elif group_id %}
+<div class="alert alert-warning">Group not found.</div>
+{% else %}
+
+{% if today_hub %}
+<div class="mb-3">
+  <h6 class="fw-bold text-primary mb-3">
+    <i class="bi bi-calendar-check me-2"></i>Today's Meeting Groups
+    <span class="badge bg-secondary ms-1">{{ today_hub | length }}</span>
+  </h6>
+  <div class="row g-3">
+    {% for hg in today_hub %}
+    <div class="col-md-4 col-lg-3">
+      <div class="card h-100 {% if hg.done %}border-success{% endif %}">
+        <div class="card-body pb-2">
+          <div class="fw-semibold mb-1">{{ hg.name }}</div>
+          <div class="text-muted small mb-2">
+            <i class="bi bi-person-badge me-1"></i>{{ hg.officer_name }}<br>
+            <i class="bi bi-people me-1"></i>{{ hg.member_count }} members
+          </div>
+          <div class="d-flex justify-content-between small mb-1">
+            <span class="text-muted">Collected</span>
+            <span class="fw-semibold">{{ hg.collected | currency }} / {{ hg.expected | currency }}</span>
+          </div>
+          <div class="progress mb-2" style="height:6px">
+            <div class="progress-bar {% if hg.done %}bg-success{% elif hg.pct > 0 %}bg-warning{% else %}bg-danger{% endif %}"
+                 style="width:{{ hg.pct }}%"></div>
+          </div>
+        </div>
+        <div class="card-footer bg-transparent pt-0 pb-2 px-3">
+          <a href="{{ url_for('collection', group_id=hg.id) }}" class="btn btn-sm btn-primary w-100">
+            <i class="bi bi-table me-1"></i>Open Collection Sheet
+          </a>
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+<hr class="my-4">
+{% endif %}
+
+<div class="text-center text-muted py-3">
+  <i class="bi bi-arrow-up fs-4 d-block mb-2"></i>
+  {% if today_hub %}Select a different group above, or pick a past date to review.
+  {% else %}Select a group and date above to load the collection sheet.{% endif %}
+</div>
+
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+function recalcTotals() {
+  let loan = 0, sec = 0;
+  const rowTotals = {};
+  document.querySelectorAll('.collect-input').forEach(inp => {
+    const v = parseFloat(inp.value) || 0;
+    const col = inp.dataset.col;
+    const r = inp.dataset.row;
+    if (!rowTotals[r]) rowTotals[r] = 0;
+    if (col === 'loan') loan += v;
+    if (col === 'sec') sec += v;
+    rowTotals[r] += v;
+  });
+  const fmt = n => n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  Object.entries(rowTotals).forEach(([ri, total]) => {
+    const el = document.getElementById('rowTotal' + ri);
+    if (el) el.textContent = fmt(total);
+  });
+  document.getElementById('totalLoan').textContent = fmt(loan);
+  document.getElementById('totalSec').textContent = fmt(sec);
+  document.getElementById('totalNet').textContent = fmt(loan + sec);
+  document.getElementById('grandTotal').textContent = fmt(loan + sec);
+}
+
+document.querySelectorAll('.collect-input').forEach(inp => {
+  inp.addEventListener('input', recalcTotals);
+  inp.addEventListener('focus', function(){ this.select(); });
+});
+
+document.querySelectorAll('.collect-input').forEach((inp, idx, all) => {
+  inp.addEventListener('keydown', function(e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const col = this.dataset.col;
+      const same = Array.from(all).filter(i => i.dataset.col === col);
+      const pos = same.indexOf(this);
+      if (pos < same.length - 1) same[pos + 1].focus();
+    }
+  });
+});
+
+document.querySelectorAll('.card-sync').forEach(ci => {
+  ci.addEventListener('input', function() {
+    const ti = document.querySelector('[name="' + this.dataset.link + '"]');
+    if (ti) { ti.value = this.value; recalcTotals(); }
+  });
+  ci.addEventListener('focus', function() { this.select(); });
+});
+
+function toggleView() {
+  const isCard = document.body.classList.toggle('card-mode');
+  localStorage.setItem('collView', isCard ? 'card' : 'table');
+  const btn = document.getElementById('viewToggle');
+  if (isCard) {
+    document.querySelectorAll('.card-sync').forEach(ci => {
+      const ti = document.querySelector('[name="' + ci.dataset.link + '"]');
+      if (ti) ci.value = ti.value;
+    });
+    btn.innerHTML = '<i class="bi bi-table me-1"></i>Table View';
+  } else {
+    btn.innerHTML = '<i class="bi bi-grid-3x2-gap me-1"></i>Card View';
+  }
+}
+
+if (document.getElementById('collectionForm')) {
+  recalcTotals();
+  document.getElementById('collectionForm').addEventListener('submit', function() {
+    document.querySelectorAll('#collectionForm button[type="submit"]').forEach(b => {
+      b.disabled = true;
+      b.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Saving...';
+    });
+  });
+  if (localStorage.getItem('collView') === 'card') {
+    document.body.classList.add('card-mode');
+    const btn = document.getElementById('viewToggle');
+    if (btn) btn.innerHTML = '<i class="bi bi-table me-1"></i>Table View';
+  }
+}
+</script>
+{% endblock %}

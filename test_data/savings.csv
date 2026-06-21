@@ -1,0 +1,6 @@
+member_national_id,member_passbook,program_name,opened_date,balance,status
+CSV-G001,301,Seed Regular Savings,2026-01-01,350,1
+CSV-G002,302,Seed Regular Savings,2026-01-01,275,1
+CSV-G003,303,Seed Regular Savings,2026-01-01,125,1
+CSV-G004,401,Seed Regular Savings,2026-01-01,400,1
+CSV-G005,402,Seed Regular Savings,2026-01-01,300,1

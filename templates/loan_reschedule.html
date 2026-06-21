@@ -1,0 +1,110 @@
+{% extends 'base.html' %}
+{% block title %}Reschedule Loan{% endblock %}
+{% block page_title %}Reschedule Loan #{{ loan.id }}{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('loan_detail', id=loan.id) }}" class="btn btn-sm btn-outline-secondary">
+  <i class="bi bi-arrow-left me-1"></i>Cancel
+</a>
+{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-md-7">
+
+    <div class="card mb-3 shadow-sm">
+      <div class="card-header bg-warning bg-opacity-25 fw-semibold">
+        <i class="bi bi-calendar2-range me-2 text-warning"></i>Loan Reschedule
+      </div>
+      <div class="card-body">
+        <table class="table table-sm table-borderless mb-0">
+          <tr><th style="width:160px">Member</th><td><strong>{{ loan.member_name }}</strong></td></tr>
+          <tr><th>Group</th><td>{{ loan.group_name }}</td></tr>
+          <tr><th>Program</th><td>{{ loan.program_name }}</td></tr>
+          <tr><th>Outstanding Balance</th>
+              <td class="fw-bold text-primary fs-5">{{ loan.outstanding | currency }}</td></tr>
+          <tr><th>Remaining Installments</th><td>{{ pending | length }}</td></tr>
+          <tr><th>Current Installment</th><td>{{ loan.installment_amount | currency }}</td></tr>
+        </table>
+      </div>
+    </div>
+
+    <div class="card shadow-sm">
+      <div class="card-header bg-white fw-semibold">New Schedule Parameters</div>
+      <div class="card-body">
+        <form method="post" id="rescheduleForm">
+          <div class="row g-3">
+            <div class="col-md-5">
+              <label class="form-label fw-semibold">New No. of Installments <span class="text-danger">*</span></label>
+              <input name="new_installments" id="newInst" type="number" min="1"
+                     class="form-control" value="{{ pending | length }}" required>
+              <small class="text-muted">Outstanding will be spread equally over this many weeks.</small>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Start From <span class="text-danger">*</span></label>
+              <input name="start_date" type="date" class="form-control" value="{{ today }}" required>
+              <small class="text-muted">First new due date is the next meeting day after this date.</small>
+            </div>
+            <div class="col-md-3">
+              <label class="form-label fw-semibold d-block">&nbsp;</label>
+              <div class="form-control bg-light text-end fw-semibold" id="newInstAmt">—</div>
+              <small class="text-muted">New installment</small>
+            </div>
+          </div>
+          <div class="alert alert-warning py-2 mt-3 mb-0">
+            <i class="bi bi-exclamation-triangle me-1"></i>
+            This will <strong>delete all unpaid installments</strong> and replace them with the new schedule.
+            Paid installments are unaffected.
+          </div>
+          <div class="d-flex gap-2 mt-3">
+            <button type="submit" class="btn btn-warning"
+                    onclick="return confirm('Reschedule this loan? This cannot be undone.')">
+              <i class="bi bi-check2 me-1"></i>Confirm Reschedule
+            </button>
+            <a href="{{ url_for('loan_detail', id=loan.id) }}" class="btn btn-outline-secondary">Cancel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    {% if pending %}
+    <div class="card mt-3 shadow-sm">
+      <div class="card-header bg-white fw-semibold">
+        Current Unpaid Schedule ({{ pending | length }} installments)
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm table-hover mb-0">
+          <thead class="table-light">
+            <tr><th>#</th><th>Due Date</th><th class="text-end">Amount</th><th class="text-end">Paid</th></tr>
+          </thead>
+          <tbody>
+            {% for s in pending %}
+            <tr>
+              <td>{{ s.installment_no }}</td>
+              <td>{{ s.due_date | date_fmt }}</td>
+              <td class="text-end">{{ s.installment_amount | currency }}</td>
+              <td class="text-end">{{ s.paid_amount | currency }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% endif %}
+
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const outstanding = {{ loan.outstanding | float }};
+const fmt = n => n.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
+function updatePreview() {
+  const n = parseInt(document.getElementById('newInst').value) || 0;
+  document.getElementById('newInstAmt').textContent = n > 0 ? fmt(outstanding / n) : '—';
+}
+document.getElementById('newInst').addEventListener('input', updatePreview);
+updatePreview();
+</script>
+{% endblock %}

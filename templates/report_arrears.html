@@ -1,0 +1,119 @@
+{% extends 'base.html' %}
+{% block title %}Loans in Arrears{% endblock %}
+{% block page_title %}Loans in Arrears{% endblock %}
+
+{% block content %}
+<form class="row g-2 mb-4 align-items-end" method="get">
+  <div class="col-auto">
+    <label class="form-label fw-semibold">As at Date</label>
+    <input type="date" name="date" class="form-control" value="{{ as_of }}">
+  </div>
+  <div class="col-auto">
+    <label class="form-label fw-semibold">Loan Officer</label>
+    <select name="officer_id" class="form-select">
+      <option value="">All Officers</option>
+      {% for o in officers %}
+      <option value="{{ o.id }}" {% if officer_id == o.id %}selected{% endif %}>{{ o.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-auto">
+    <label class="form-label fw-semibold">Min Days in Arrears</label>
+    <input type="number" name="min_days" class="form-control" value="{{ min_days }}" min="1" style="width:110px">
+  </div>
+  <div class="col-auto"><button class="btn btn-primary">Filter</button></div>
+  <div class="col-auto ms-auto d-flex gap-2">
+    <a href="?date={{ as_of }}&officer_id={{ officer_id or '' }}&min_days={{ min_days }}&fmt=xlsx"
+       class="btn btn-outline-success btn-sm">
+      <i class="bi bi-file-earmark-excel me-1"></i>Excel
+    </a>
+    <a href="?date={{ as_of }}&officer_id={{ officer_id or '' }}&min_days={{ min_days }}&fmt=pdf"
+       class="btn btn-outline-danger btn-sm">
+      <i class="bi bi-file-earmark-pdf me-1"></i>PDF
+    </a>
+  </div>
+</form>
+
+<!-- Summary cards -->
+<div class="row row-cols-2 row-cols-md-4 g-3 mb-4">
+  <div class="col"><div class="card text-center h-100">
+    <div class="card-body p-3">
+      <div class="text-muted small">Loans in Arrears</div>
+      <div class="fs-3 fw-bold text-danger">{{ data | length }}</div>
+    </div>
+  </div></div>
+  <div class="col"><div class="card text-center h-100">
+    <div class="card-body p-3">
+      <div class="text-muted small">Total Arrears Amount</div>
+      <div class="fs-3 fw-bold text-danger">{{ total_arrears | currency }}</div>
+    </div>
+  </div></div>
+  <div class="col"><div class="card text-center h-100">
+    <div class="card-body p-3">
+      <div class="text-muted small">Gross Loan Portfolio</div>
+      <div class="fs-3 fw-bold">{{ glp | currency }}</div>
+    </div>
+  </div></div>
+  <div class="col"><div class="card text-center h-100">
+    <div class="card-body p-3">
+      <div class="text-muted small">Arrears Rate</div>
+      <div class="fs-3 fw-bold {% if arrears_rate <= 5 %}text-success{% elif arrears_rate <= 10 %}text-warning{% else %}text-danger{% endif %}">
+        {{ arrears_rate }}%
+      </div>
+    </div>
+  </div></div>
+</div>
+
+{% if data %}
+<div class="table-responsive">
+  <table class="table table-sm table-hover align-middle" id="arrearsTable">
+    <thead class="table-dark sticky-top">
+      <tr>
+        <th>Officer</th>
+        <th>Group</th>
+        <th>Member</th>
+        <th>Passbook</th>
+        <th>Program</th>
+        <th class="text-end">Outstanding</th>
+        <th class="text-end">Arrears</th>
+        <th class="text-center">Inst. Overdue</th>
+        <th>Oldest Due</th>
+        <th class="text-end">Days</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in data %}
+      <tr>
+        <td class="small">{{ r.officer_name }}</td>
+        <td class="small">{{ r.group_name }}</td>
+        <td><a href="{{ url_for('loan_detail', id=r.loan_id) }}" class="text-decoration-none">{{ r.member_name }}</a></td>
+        <td class="small text-muted">{{ r.passbook_no }}</td>
+        <td class="small">{{ r.program_name }}</td>
+        <td class="text-end">{{ r.outstanding | currency }}</td>
+        <td class="text-end fw-bold text-danger">{{ r.arrears_amount | currency }}</td>
+        <td class="text-center">{{ r.installments_overdue }}</td>
+        <td class="small">{{ r.oldest_due_date | string | truncate(10, True, '') }}</td>
+        <td class="text-end">
+          <span class="badge {% if r.days_in_arrears > 90 %}bg-danger{% elif r.days_in_arrears > 30 %}bg-warning text-dark{% else %}bg-secondary{% endif %}">
+            {{ r.days_in_arrears }}
+          </span>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot class="fw-bold table-secondary">
+      <tr>
+        <td colspan="5">TOTAL ({{ data | length }} loans)</td>
+        <td class="text-end">{{ total_outstanding | currency }}</td>
+        <td class="text-end text-danger">{{ total_arrears | currency }}</td>
+        <td colspan="3"></td>
+      </tr>
+    </tfoot>
+  </table>
+</div>
+{% else %}
+<div class="alert alert-success">
+  <i class="bi bi-check-circle me-2"></i>No loans in arrears for the selected criteria.
+</div>
+{% endif %}
+{% endblock %}

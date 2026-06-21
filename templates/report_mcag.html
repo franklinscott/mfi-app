@@ -1,0 +1,419 @@
+{% extends 'base.html' %}
+{% block title %}MCAG Quarterly Report{% endblock %}
+{% block page_title %}MCAG Quarterly Performance Report{% endblock %}
+
+{% block head %}
+<style>
+.mcag-header { background:#1a1a2e; color:#fff; padding:4px 12px; font-weight:700; font-size:.82rem; letter-spacing:.5px; text-transform:uppercase; }
+.mcag-line td:first-child { font-size:.78rem; color:#6c757d; width:52px; }
+.mcag-note { font-size:.75rem; color:#999; font-style:italic; }
+.section-num { display:inline-block; min-width:38px; font-weight:600; color:#6c757d; font-size:.8rem; }
+@media print {
+  .no-print { display:none !important; }
+  .print-header { display:block !important; }
+  .print-footer { display:block !important; }
+  .card { break-inside:avoid; margin-bottom:10pt !important; border:1px solid #aaa !important; }
+  .mcag-header { -webkit-print-color-adjust:exact; print-color-adjust:exact; background:#333 !important; }
+  table { font-size:8.5pt; }
+  .badge { border:1px solid #999; color:#000 !important; background:#eee !important; }
+  body { font-size:9pt; }
+}
+</style>
+{% endblock %}
+
+{% block topbar_actions %}
+<button onclick="window.print()" class="btn btn-sm btn-outline-secondary no-print">
+  <i class="bi bi-printer me-1"></i>Print
+</button>
+{% endblock %}
+
+{% block content %}
+
+{# ── Quarter selector ── #}
+<div class="card mb-3 no-print">
+  <div class="card-body py-2">
+    <form method="get" class="d-flex align-items-end gap-2 flex-wrap">
+      <div>
+        <label class="form-label mb-1 fw-semibold small">Quarter</label>
+        <select name="quarter" class="form-select form-select-sm">
+          {% for q, lbl in [(1,'Q1 (Jan–Mar)'),(2,'Q2 (Apr–Jun)'),(3,'Q3 (Jul–Sep)'),(4,'Q4 (Oct–Dec)')] %}
+          <option value="{{ q }}" {% if q==quarter %}selected{% endif %}>{{ lbl }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="form-label mb-1 fw-semibold small">Year</label>
+        <select name="year" class="form-select form-select-sm">
+          {% for y in years %}
+          <option value="{{ y }}" {% if y==year %}selected{% endif %}>{{ y }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="align-self-end">
+        <button class="btn btn-sm btn-primary">Generate</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{# ── Print header ── #}
+<div class="print-header text-center mb-3" style="display:none;">
+  <div class="fw-bold fs-5">MICRO-CREDIT ASSOCIATION GHANA</div>
+  <div class="fw-semibold">MEMBERS QUARTERLY PERFORMANCE REPORT</div>
+  <table class="table table-sm table-bordered mt-2" style="font-size:9pt; max-width:420px; margin:auto;">
+    <tr><td class="fw-semibold">Reporting Period</td><td>{{ period_label }}</td></tr>
+    <tr><td class="fw-semibold">Reporting Quarter</td><td>{{ quarter_label }}</td></tr>
+    <tr><td class="fw-semibold">Reporting Date</td><td>{{ as_of }}</td></tr>
+    <tr><td class="fw-semibold">Return Code</td><td>MCAG-PR-UA</td></tr>
+  </table>
+  <hr style="border-top:2px solid #333; margin-top:10px;">
+</div>
+
+{# ── Period banner (screen) ── #}
+<div class="d-flex justify-content-between align-items-center mb-3 no-print">
+  <div>
+    <span class="badge bg-dark me-2">{{ quarter_label }}</span>
+    <span class="text-muted small">{{ period_label }} &nbsp;|&nbsp; As of {{ as_of }}</span>
+  </div>
+  <span class="text-muted mcag-note">MCAG-PR-UA (Unaudited)</span>
+</div>
+
+{# ════════════════════════════════════════════════════════════
+   SECTION 3 — PORTFOLIO ACTIVITY, QUALITY AND AGING
+═══════════════════════════════════════════════════════════════ #}
+<div class="card mb-3">
+  <div class="mcag-header">
+    <i class="bi bi-wallet2 me-2"></i>3.0 &nbsp;Portfolio Activity, Quality and Aging
+    <small class="fw-normal ms-3 text-white-50">{{ d_from }} – {{ d_to }}</small>
+  </div>
+  <div class="card-body p-0">
+
+    {# Activity table #}
+    <table class="table table-sm table-bordered mb-0">
+      <thead class="table-light">
+        <tr>
+          <th style="width:52px">Ref</th>
+          <th>Indicator</th>
+          <th class="text-end" style="width:90px">Number</th>
+          <th class="text-end" style="width:130px">Value (GH&#8373;)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="mcag-line">
+          <td>3.1</td>
+          <td>Loans Disbursed <span class="mcag-note">(during the quarter)</span></td>
+          <td class="text-end fw-semibold">{{ disb_count }}</td>
+          <td class="text-end fw-semibold">{{ disb_amount | currency }}</td>
+        </tr>
+        <tr class="mcag-line">
+          <td>3.2</td>
+          <td>Loans Outstanding <span class="mcag-note">(Gross Loan Portfolio)</span></td>
+          <td class="text-end fw-semibold">{{ loans_out_count }}</td>
+          <td class="text-end fw-semibold">{{ glp | currency }}</td>
+        </tr>
+        <tr class="mcag-line">
+          <td>3.3</td>
+          <td>Loans Written Off <span class="mcag-note">(accumulated total)</span></td>
+          <td class="text-end">{{ written_off_count }}</td>
+          <td class="text-end">{{ written_off_amount | currency }}</td>
+        </tr>
+        <tr class="mcag-line">
+          <td>3.4</td>
+          <td>Top 10 Largest Loans</td>
+          <td class="text-end">{{ top10_count }}</td>
+          <td class="text-end">{{ top10_amount | currency }}</td>
+        </tr>
+      </tbody>
+    </table>
+
+    {# Aging & Provisioning #}
+    <div class="px-3 pt-2 pb-1 bg-light border-top border-bottom">
+      <small class="fw-semibold text-muted">PORTFOLIO AGING ANALYSIS &amp; LOAN LOSS PROVISIONING</small>
+    </div>
+    <table class="table table-sm table-bordered mb-0">
+      <thead class="table-light">
+        <tr>
+          <th style="width:52px">Ref</th>
+          <th>Aging Bucket</th>
+          <th class="text-end" style="width:80px">No.</th>
+          <th class="text-end" style="width:130px">Outstanding (GH&#8373;)</th>
+          <th class="text-end" style="width:90px">Min Rate (%)</th>
+          <th class="text-end" style="width:130px">Min Provision (GH&#8373;)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for b in aging_summary %}
+        <tr class="mcag-line {% if b.count == 0 %}text-muted{% endif %}">
+          <td>{{ b.code }}</td>
+          <td>{{ b.label }}</td>
+          <td class="text-end">{{ b.count }}</td>
+          <td class="text-end {% if b.label != 'Current' and b.count > 0 %}fw-semibold{% endif %}">
+            {{ b.amount | currency }}
+          </td>
+          <td class="text-end">{{ "%.0f"|format(b.prov_rate) }}%</td>
+          <td class="text-end">{{ b.min_prov | currency }}</td>
+        </tr>
+        {% endfor %}
+        <tr class="table-light fw-bold">
+          <td>3.15</td>
+          <td>Total Gross Portfolio</td>
+          <td class="text-end">{{ loans_out_count }}</td>
+          <td class="text-end">{{ glp | currency }}</td>
+          <td class="text-end">—</td>
+          <td class="text-end">{{ total_min_prov | currency }}</td>
+        </tr>
+      </tbody>
+    </table>
+
+    {# PAR Summary #}
+    <div class="px-3 pt-2 pb-1 bg-light border-top border-bottom">
+      <small class="fw-semibold text-muted">PAR SUMMARY</small>
+    </div>
+    <table class="table table-sm table-bordered mb-0">
+      <thead class="table-light">
+        <tr>
+          <th style="width:52px">Ref</th>
+          <th>Indicator</th>
+          <th class="text-end" style="width:80px">No.</th>
+          <th class="text-end" style="width:130px">GH&#8373;</th>
+          <th class="text-end" style="width:100px">% of GLP</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="mcag-line">
+          <td>3.16</td>
+          <td>Total PAR ≥ 1 day (excluding rescheduled)</td>
+          <td class="text-end">{{ par1_count }}</td>
+          <td class="text-end fw-semibold">{{ par1_amt | currency }}</td>
+          <td class="text-end fw-semibold">{{ "%.2f"|format(par1_pct) }}%</td>
+        </tr>
+        <tr class="mcag-line {% if par30_pct > 5 %}table-warning{% endif %}">
+          <td>3.18</td>
+          <td>Total PAR &gt; 30 days (excluding rescheduled)</td>
+          <td class="text-end">{{ par30_count }}</td>
+          <td class="text-end fw-semibold">{{ par30_amt | currency }}</td>
+          <td class="text-end fw-bold {% if par30_pct > 5 %}text-danger{% else %}text-success{% endif %}">
+            {{ "%.2f"|format(par30_pct) }}%
+          </td>
+        </tr>
+      </tbody>
+    </table>
+
+    {# Additional metrics #}
+    <table class="table table-sm table-bordered mb-0">
+      <tbody>
+        <tr class="mcag-line">
+          <td style="width:52px">—</td>
+          <td>Average Loan Size Disbursed</td>
+          <td class="text-end" style="width:80px">—</td>
+          <td class="text-end" style="width:130px">{{ avg_loan_disbursed | currency }}</td>
+          <td class="text-end" style="width:100px">—</td>
+        </tr>
+        <tr class="mcag-line">
+          <td>—</td>
+          <td>Average Loan Size Outstanding</td>
+          <td class="text-end">—</td>
+          <td class="text-end">{{ avg_loan_outstanding | currency }}</td>
+          <td class="text-end">—</td>
+        </tr>
+        <tr class="mcag-line {% if repayment_rate is not none and repayment_rate >= 95 %}table-success{% elif repayment_rate is not none and repayment_rate < 85 %}table-danger{% endif %}">
+          <td>—</td>
+          <td>Repayment Rate <span class="mcag-note">(collected ÷ due in quarter; benchmark ≥95%)</span></td>
+          <td class="text-end">—</td>
+          <td class="text-end">—</td>
+          <td class="text-end fw-bold">
+            {% if repayment_rate is not none %}{{ "%.1f"|format(repayment_rate) }}%{% else %}—{% endif %}
+          </td>
+        </tr>
+      </tbody>
+    </table>
+
+  </div>
+</div>
+
+{# ════════════════════════════════════════════════════════════
+   SECTION 4 — SECTORAL BREAKDOWN
+═══════════════════════════════════════════════════════════════ #}
+<div class="card mb-3">
+  <div class="mcag-header">
+    <i class="bi bi-diagram-3 me-2"></i>4.0 &nbsp;Sectoral Breakdown of Loan Portfolio
+  </div>
+  <div class="card-body p-0">
+    <table class="table table-sm table-bordered mb-0">
+      <thead class="table-light">
+        <tr>
+          <th style="width:52px">Ref</th>
+          <th>Sector / Purpose</th>
+          <th class="text-end" style="width:80px">Number</th>
+          <th class="text-end" style="width:130px">Outstanding (GH&#8373;)</th>
+          <th class="text-end" style="width:80px">% of GLP</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in sector_rows %}
+        <tr class="mcag-line">
+          <td>4.{{ loop.index }}</td>
+          <td>{{ s.sector }}</td>
+          <td class="text-end">{{ s.cnt }}</td>
+          <td class="text-end">{{ s.amt | currency }}</td>
+          <td class="text-end">
+            {% if glp %}{{ "%.1f"|format(s.amt|float / glp * 100) }}%{% else %}—{% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center text-muted py-2">No data</td></tr>
+        {% endfor %}
+        <tr class="table-light fw-bold mcag-line">
+          <td>4.14</td>
+          <td>Total Gross Loans Outstanding</td>
+          <td class="text-end">{{ loans_out_count }}</td>
+          <td class="text-end">{{ glp | currency }}</td>
+          <td class="text-end">100%</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{# ════════════════════════════════════════════════════════════
+   SECTION 5 — OUTREACH & SOCIAL PERFORMANCE
+═══════════════════════════════════════════════════════════════ #}
+<div class="card mb-3">
+  <div class="mcag-header">
+    <i class="bi bi-people me-2"></i>5.0 &nbsp;Outreach &amp; Social Performance Data
+    <small class="fw-normal ms-3 text-white-50">{{ d_from }} – {{ d_to }}</small>
+  </div>
+  <div class="card-body p-0">
+    <table class="table table-sm table-bordered mb-0">
+      <thead class="table-light">
+        <tr>
+          <th style="width:52px">Ref</th>
+          <th>Indicator</th>
+          <th class="text-end" style="width:140px">Value</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="mcag-line"><td>5.1</td><td>Number of New Clients Registered</td><td class="text-end fw-semibold">{{ new_clients }}</td></tr>
+        <tr class="mcag-line"><td>5.2</td><td>Number of New Female Clients Registered</td><td class="text-end">{{ new_female_clients }}</td></tr>
+        <tr class="mcag-line"><td>5.3</td><td>Number of New Borrowers</td><td class="text-end fw-semibold">{{ new_borrowers }}</td></tr>
+        <tr class="mcag-line"><td>5.4</td><td>Number of New Female Borrowers</td><td class="text-end">{{ new_female_borrowers }}</td></tr>
+        <tr class="mcag-line bg-light"><td colspan="3" class="fw-semibold text-muted small">Active Clients &amp; Borrowers (as of {{ as_of }})</td></tr>
+        <tr class="mcag-line"><td>5.5</td><td>Number of Clients (with active loan account)</td><td class="text-end fw-semibold">{{ active_clients }}</td></tr>
+        <tr class="mcag-line"><td>5.6</td><td>Number of Female Clients</td><td class="text-end">{{ active_female_clients }}</td></tr>
+        <tr class="mcag-line"><td>5.7</td><td>Number of Active Borrowers</td><td class="text-end fw-semibold">{{ active_borrowers }}</td></tr>
+        <tr class="mcag-line"><td>5.8</td><td>Number of Active Female Borrowers</td><td class="text-end">{{ active_female_borrowers }}</td></tr>
+        <tr class="mcag-line"><td>5.9</td><td>Value of Compulsory Savings (GH&#8373;)</td><td class="text-end">{{ savings_balance | currency }}</td></tr>
+        <tr class="mcag-line"><td>5.10</td><td>Average Loan Size Disbursed (GH&#8373;)</td><td class="text-end">{{ avg_loan_disbursed | currency }}</td></tr>
+        <tr class="mcag-line"><td>5.11</td><td>Average Loan Size Outstanding (GH&#8373;)</td><td class="text-end">{{ avg_loan_outstanding | currency }}</td></tr>
+        <tr class="mcag-line"><td>5.15</td><td>Value of Loans Disbursed to Women (GH&#8373;)</td><td class="text-end">{{ value_loans_women | currency }}</td></tr>
+        <tr class="mcag-line bg-light"><td colspan="3" class="fw-semibold text-muted small">Youth (18–35 years)</td></tr>
+        <tr class="mcag-line"><td>5.28</td><td>Total Number of Youth with Loans (18–35 yrs)</td><td class="text-end">{{ youth_count }}</td></tr>
+        <tr class="mcag-line"><td>5.29</td><td>Value of Loans to Youth (18–35 yrs) (GH&#8373;)</td><td class="text-end">{{ youth_value | currency }}</td></tr>
+        <tr class="mcag-line bg-light"><td colspan="3" class="fw-semibold text-muted small">Staff Details</td></tr>
+        <tr class="mcag-line"><td>5.16</td><td>Number of Personnel (Staff)</td><td class="text-end fw-semibold">{{ active_staff }}</td></tr>
+        <tr class="mcag-line"><td>5.18</td><td>Number of Loan / Credit Officers</td><td class="text-end fw-semibold">{{ loan_officers }}</td></tr>
+        <tr class="mcag-line"><td>5.32</td><td>Number of Branches / Offices</td><td class="text-end">1</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{# ════════════════════════════════════════════════════════════
+   RATIOS (subset auto-computed from portfolio data)
+═══════════════════════════════════════════════════════════════ #}
+<div class="card mb-3">
+  <div class="mcag-header">
+    <i class="bi bi-graph-up-arrow me-2"></i>Ratios &amp; Key Indicators
+    <small class="fw-normal ms-3 text-white-50">Auto-computed from portfolio data</small>
+  </div>
+  <div class="card-body p-0">
+    <table class="table table-sm table-bordered mb-0">
+      <thead class="table-light">
+        <tr>
+          <th style="width:52px">Code</th>
+          <th>Indicator</th>
+          <th class="text-end" style="width:120px">Value</th>
+          <th class="text-end" style="width:100px">Benchmark</th>
+          <th class="text-end" style="width:90px">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="mcag-line">
+          <td>PQ1</td><td>Gross Loan Portfolio (GH&#8373;)</td>
+          <td class="text-end fw-semibold">{{ glp | currency }}</td>
+          <td class="text-end text-muted">—</td><td class="text-end">—</td>
+        </tr>
+        <tr class="mcag-line">
+          <td>PQ2</td><td>Portfolio at Risk &gt; 30 days</td>
+          <td class="text-end fw-bold">{{ "%.2f"|format(par30_pct) }}%</td>
+          <td class="text-end text-muted">&lt; 5%</td>
+          <td class="text-end">
+            {% if par30_pct <= 5 %}<span class="badge bg-success">Good</span>
+            {% elif par30_pct <= 10 %}<span class="badge bg-warning text-dark">Watch</span>
+            {% else %}<span class="badge bg-danger">Critical</span>{% endif %}
+          </td>
+        </tr>
+        <tr class="mcag-line">
+          <td>PQ4</td><td>Write-off Ratio</td>
+          <td class="text-end">{% if glp %}{{ "%.2f"|format(written_off_amount / glp * 100) }}%{% else %}—{% endif %}</td>
+          <td class="text-end text-muted">&lt; 2%</td>
+          <td class="text-end">—</td>
+        </tr>
+        <tr class="mcag-line">
+          <td>O5</td><td>Number of Active Borrowers</td>
+          <td class="text-end fw-semibold">{{ active_borrowers }}</td>
+          <td class="text-end text-muted">—</td><td class="text-end">—</td>
+        </tr>
+        <tr class="mcag-line">
+          <td>O6</td><td>Ratio of Women Borrowers to Total</td>
+          <td class="text-end fw-bold">{{ "%.1f"|format(o6) }}%</td>
+          <td class="text-end text-muted">≥ 60%</td>
+          <td class="text-end">
+            {% if o6 >= 60 %}<span class="badge bg-success">Good</span>
+            {% elif o6 >= 40 %}<span class="badge bg-warning text-dark">Watch</span>
+            {% else %}<span class="badge bg-secondary">Below</span>{% endif %}
+          </td>
+        </tr>
+        <tr class="mcag-line">
+          <td>O7</td><td>Average Outstanding Loan Size (GH&#8373;)</td>
+          <td class="text-end">{{ avg_loan_outstanding | currency }}</td>
+          <td class="text-end text-muted">—</td><td class="text-end">—</td>
+        </tr>
+        <tr class="mcag-line">
+          <td>O9</td><td>% of Loan Portfolio to Youth (18–35)</td>
+          <td class="text-end">{{ "%.2f"|format(o9) }}%</td>
+          <td class="text-end text-muted">—</td><td class="text-end">—</td>
+        </tr>
+        <tr class="mcag-line">
+          <td>O10</td><td>Number of Youth with Loans (18–35)</td>
+          <td class="text-end">{{ youth_count }}</td>
+          <td class="text-end text-muted">—</td><td class="text-end">—</td>
+        </tr>
+        <tr class="mcag-line">
+          <td>P1</td><td>Borrowers per Loan Officer</td>
+          <td class="text-end fw-semibold">{% if p1 is not none %}{{ p1 }}{% else %}—{% endif %}</td>
+          <td class="text-end text-muted">—</td><td class="text-end">—</td>
+        </tr>
+        <tr class="mcag-line">
+          <td>P2</td><td>Borrowers per Staff Member</td>
+          <td class="text-end">{% if p2 is not none %}{{ p2 }}{% else %}—{% endif %}</td>
+          <td class="text-end text-muted">—</td><td class="text-end">—</td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="px-3 py-2 border-top">
+      <small class="text-muted">
+        <i class="bi bi-info-circle me-1"></i>
+        Ratios PS1–PS7 (Profitability &amp; Sustainability), FS1–FS12 (Financial Structure), and E1–E5 (Efficiency)
+        require P&amp;L and Balance Sheet data — complete those sections manually in the MCAG Excel template.
+      </small>
+    </div>
+  </div>
+</div>
+
+{# Print footer #}
+<div class="print-footer" style="display:none; font-size:8pt; text-align:center; margin-top:16px; color:#555; border-top:1px solid #ccc; padding-top:6px;">
+  Return Code: MCAG-PR-UA &nbsp;|&nbsp; {{ quarter_label }} &nbsp;|&nbsp; Generated: {{ as_of }}
+</div>
+
+{% endblock %}

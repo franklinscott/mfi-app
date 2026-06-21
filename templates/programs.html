@@ -1,0 +1,52 @@
+{% extends 'base.html' %}
+{% block title %}Programs{% endblock %}
+{% block page_title %}Loan Programs{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('program_new') }}" class="btn btn-sm btn-primary">
+  <i class="bi bi-plus-lg me-1"></i>New Program
+</a>
+{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-body p-0">
+    <table class="table table-hover mb-0">
+      <thead class="table-light">
+        <tr>
+          <th class="ps-3">Name</th>
+          <th>Short Name</th>
+          <th>Type</th>
+          <th>Interest Rate</th>
+          <th>Duration (Weeks)</th>
+          <th class="pe-3">Status</th>
+          <th class="pe-3">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in programs %}
+        <tr>
+          <td class="ps-3 fw-semibold">{{ p.name }}</td>
+          <td>{{ p.short_name }}</td>
+          <td><span class="badge bg-info text-dark">{{ p.type }}</span></td>
+          <td>{{ p.interest_rate }}%</td>
+          <td>{{ p.duration_weeks }}</td>
+          <td class="pe-3">
+            <span class="badge {% if p.is_active %}bg-success{% else %}bg-secondary{% endif %}">
+              {{ 'Active' if p.is_active else 'Inactive' }}
+            </span>
+          </td>
+          <td class="pe-3">
+            <a href="{{ url_for('program_edit', id=p.id) }}" class="btn btn-sm btn-outline-secondary">
+              <i class="bi bi-pencil"></i> Edit
+            </a>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="text-center text-muted py-3">No programs found</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

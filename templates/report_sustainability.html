@@ -1,0 +1,172 @@
+{% extends 'base.html' %}
+{% block title %}Business Sustainability & Profitability{% endblock %}
+{% block page_title %}Business Sustainability &amp; Profitability{% endblock %}
+
+{% block content %}
+<form class="row g-2 mb-4 align-items-end" method="get">
+  <div class="col-auto">
+    <label class="form-label fw-semibold">From</label>
+    <input type="date" name="from" class="form-control" value="{{ from_date }}">
+  </div>
+  <div class="col-auto">
+    <label class="form-label fw-semibold">To</label>
+    <input type="date" name="to" class="form-control" value="{{ to_date }}">
+  </div>
+  <div class="col-auto"><button class="btn btn-primary">Generate</button></div>
+</form>
+
+<!-- KPI Cards -->
+<div class="row row-cols-2 row-cols-md-4 g-3 mb-4">
+  {% set oss_class = 'success' if ratios.oss and ratios.oss >= 120 else ('warning' if ratios.oss and ratios.oss >= 100 else 'danger') %}
+  <div class="col"><div class="card border-{{ oss_class }} h-100">
+    <div class="card-body p-3">
+      <div class="text-muted small">Operational Self-Sufficiency</div>
+      <div class="fs-3 fw-bold text-{{ oss_class }}">
+        {% if ratios.oss %}{{ ratios.oss }}%{% else %}N/A{% endif %}
+      </div>
+      <div class="text-muted small">Target: ≥ 120%</div>
+    </div>
+  </div></div>
+
+  <div class="col"><div class="card h-100">
+    <div class="card-body p-3">
+      <div class="text-muted small">Return on Assets (ROA)</div>
+      <div class="fs-3 fw-bold {% if ratios.roa and ratios.roa > 0 %}text-success{% elif ratios.roa %}text-danger{% endif %}">
+        {% if ratios.roa is not none %}{{ ratios.roa }}%{% else %}N/A{% endif %}
+      </div>
+      <div class="text-muted small">Net income / Total assets</div>
+    </div>
+  </div></div>
+
+  <div class="col"><div class="card h-100">
+    <div class="card-body p-3">
+      <div class="text-muted small">Return on Equity (ROE)</div>
+      <div class="fs-3 fw-bold {% if ratios.roe and ratios.roe > 0 %}text-success{% elif ratios.roe %}text-danger{% endif %}">
+        {% if ratios.roe is not none %}{{ ratios.roe }}%{% else %}N/A{% endif %}
+      </div>
+      <div class="text-muted small">Net income / Total equity</div>
+    </div>
+  </div></div>
+
+  <div class="col"><div class="card h-100">
+    <div class="card-body p-3">
+      <div class="text-muted small">PAR &gt; 30 days</div>
+      <div class="fs-3 fw-bold {% if ratios.par_30_pct <= 5 %}text-success{% elif ratios.par_30_pct <= 10 %}text-warning{% else %}text-danger{% endif %}">
+        {{ ratios.par_30_pct }}%
+      </div>
+      <div class="text-muted small">Target: &lt; 5%</div>
+    </div>
+  </div></div>
+
+  <div class="col"><div class="card h-100">
+    <div class="card-body p-3">
+      <div class="text-muted small">Yield on Portfolio</div>
+      <div class="fs-3 fw-bold">{{ ratios.yield_portfolio }}%</div>
+      <div class="text-muted small">Interest income / GLP</div>
+    </div>
+  </div></div>
+
+  <div class="col"><div class="card h-100">
+    <div class="card-body p-3">
+      <div class="text-muted small">Operating Expense Ratio</div>
+      <div class="fs-3 fw-bold">{{ ratios.oer }}%</div>
+      <div class="text-muted small">Op. expenses / GLP</div>
+    </div>
+  </div></div>
+
+  <div class="col"><div class="card h-100">
+    <div class="card-body p-3">
+      <div class="text-muted small">Cost per Borrower</div>
+      <div class="fs-3 fw-bold">{{ ratios.cost_per_borrower | currency }}</div>
+      <div class="text-muted small">{{ ratios.active_borrowers }} active borrowers</div>
+    </div>
+  </div></div>
+
+  <div class="col"><div class="card h-100">
+    <div class="card-body p-3">
+      <div class="text-muted small">Debt-to-Equity</div>
+      <div class="fs-3 fw-bold">
+        {% if ratios.debt_to_equity is not none %}{{ ratios.debt_to_equity }}x{% else %}N/A{% endif %}
+      </div>
+      <div class="text-muted small">Leverage ratio</div>
+    </div>
+  </div></div>
+</div>
+
+<div class="row g-4">
+  <!-- Income Statement -->
+  <div class="col-md-6">
+    <div class="card h-100">
+      <div class="card-header fw-semibold">Income Statement ({{ from_date }} – {{ to_date }})</div>
+      <div class="card-body p-0">
+        <table class="table table-sm mb-0">
+          <thead class="table-light"><tr><th>Account</th><th class="text-end">Amount (GHS)</th></tr></thead>
+          <tbody>
+            <tr class="table-success"><td colspan="2" class="fw-semibold ps-3">INCOME</td></tr>
+            {% for r in revenue_rows %}
+            <tr>
+              <td class="ps-4 text-muted small">{{ r.code }} — {{ r.name }}</td>
+              <td class="text-end">{{ r.amount | currency }}</td>
+            </tr>
+            {% endfor %}
+            <tr class="fw-bold">
+              <td class="ps-3">Total Income</td>
+              <td class="text-end text-success">{{ total_revenue | currency }}</td>
+            </tr>
+            <tr class="table-danger"><td colspan="2" class="fw-semibold ps-3">EXPENSES</td></tr>
+            {% for r in expense_rows %}
+            <tr>
+              <td class="ps-4 text-muted small">{{ r.code }} — {{ r.name }}</td>
+              <td class="text-end">{{ r.amount | currency }}</td>
+            </tr>
+            {% endfor %}
+            <tr class="fw-bold">
+              <td class="ps-3">Total Expenses</td>
+              <td class="text-end text-danger">{{ total_expenses | currency }}</td>
+            </tr>
+          </tbody>
+          <tfoot>
+            <tr class="table-{% if net_income >= 0 %}success{% else %}danger{% endif %} fw-bold">
+              <td class="ps-3">Net Income / (Loss)</td>
+              <td class="text-end">{{ net_income | currency }}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Portfolio & Activity -->
+  <div class="col-md-6">
+    <div class="card mb-3">
+      <div class="card-header fw-semibold">Portfolio Summary</div>
+      <div class="card-body">
+        <table class="table table-sm table-borderless mb-0">
+          <tr><td>Gross Loan Portfolio (GLP)</td><td class="text-end fw-bold">{{ ratios.glp | currency }}</td></tr>
+          <tr><td>Total Savings</td><td class="text-end fw-bold">{{ ratios.total_savings | currency }}</td></tr>
+          <tr><td>Total Assets</td><td class="text-end fw-bold">{{ ratios.total_assets | currency }}</td></tr>
+          <tr><td>Total Equity</td><td class="text-end fw-bold">{{ ratios.total_equity | currency }}</td></tr>
+          <tr><td>Active Borrowers</td><td class="text-end fw-bold">{{ ratios.active_borrowers }}</td></tr>
+          <tr><td>Total Members</td><td class="text-end fw-bold">{{ ratios.total_members }}</td></tr>
+        </table>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header fw-semibold">Revenue Breakdown</div>
+      <div class="card-body">
+        <table class="table table-sm table-borderless mb-0">
+          <tr><td>Interest Income</td><td class="text-end">{{ ratios.interest_income | currency }}</td></tr>
+          <tr><td>Fee &amp; Other Income</td><td class="text-end">{{ ratios.fee_income | currency }}</td></tr>
+          <tr><td>Financial Expenses</td><td class="text-end text-danger">{{ ratios.fin_expense | currency }}</td></tr>
+          <tr><td>Operating Expenses</td><td class="text-end text-danger">{{ ratios.op_expense | currency }}</td></tr>
+          <tr class="fw-bold border-top"><td>Net Income</td>
+            <td class="text-end {% if net_income >= 0 %}text-success{% else %}text-danger{% endif %}">
+              {{ net_income | currency }}
+            </td>
+          </tr>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

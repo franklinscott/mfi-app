@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{{ company.short_name if company else 'MFI' }}{% endblock %} - {{ company.company_name if company else 'MicroFinance' }}</title>
+<meta name="theme-color" content="#1a2236">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="{{ company.short_name if company else 'MFI' }}">
+<link rel="manifest" href="{{ url_for('manifest') }}">
+<link rel="icon" href="{{ url_for('static', filename='img/app-icon.svg') }}" type="image/svg+xml">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/bootstrap.min.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/bootstrap-icons.min.css') }}">
+<style>
+  :root {
+    --sidebar-width: 230px;
+    --sidebar-bg: #1a2236;
+    --sidebar-hover: #2a3550;
+    --accent: #4f8ef7;
+  }
+  body { background: #f0f2f5; font-size: .9rem; }
+  #sidebar {
+    position: fixed; top: 0; left: 0; height: 100vh; width: var(--sidebar-width);
+    background: var(--sidebar-bg); overflow-y: auto; z-index: 1000;
+    display: flex; flex-direction: column;
+  }
+  #sidebar .brand {
+    padding: 1.1rem 1.2rem; font-size: 1.05rem; font-weight: 700;
+    color: #fff; border-bottom: 1px solid #2a3550; letter-spacing: .5px;
+  }
+  #sidebar .brand span { color: var(--accent); }
+  #sidebar .nav-label {
+    font-size: .68rem; font-weight: 600; letter-spacing: 1px;
+    color: #6b7a99; padding: .8rem 1.2rem .3rem; text-transform: uppercase;
+  }
+  #sidebar .nav-link {
+    color: #b0bccc; padding: .45rem 1.2rem; border-radius: 6px;
+    margin: 1px 8px; display: flex; align-items: center; gap: .55rem;
+    transition: background .15s, color .15s;
+  }
+  #sidebar .nav-link:hover {
+    background: var(--sidebar-hover); color: #fff;
+  }
+  #sidebar .nav-link.active {
+    background: var(--sidebar-hover); color: #fff;
+    border-left: 3px solid var(--accent);
+    padding-left: calc(1.2rem - 3px);
+  }
+  #sidebar .nav-link i { font-size: 1rem; width: 1.1rem; }
+  #sidebar .nav-sub { padding-left: 2rem; font-size: .87rem; }
+  #sidebar .nav-sub i { font-size: .9rem; }
+  #sidebar .user-bar {
+    margin-top: auto; padding: .8rem 1.2rem; border-top: 1px solid #2a3550;
+    color: #b0bccc; font-size: .82rem;
+  }
+  #main { margin-left: var(--sidebar-width); min-height: 100vh; }
+  #topbar {
+    background: #fff; border-bottom: 1px solid #e0e4ec;
+    padding: .6rem 1.5rem; display: flex; align-items: center;
+    justify-content: space-between; position: sticky; top: 0; z-index: 900;
+  }
+  #topbar .page-title { font-weight: 600; font-size: 1rem; color: #1a2236; }
+  .content { padding: 1.5rem; }
+  .card { border: none; border-radius: 10px; box-shadow: 0 1px 6px rgba(0,0,0,.07); }
+  .card-header { border-radius: 10px 10px 0 0 !important; }
+  .stat-card { border-radius: 12px; padding: 1.2rem 1.4rem; color: #fff; }
+  .stat-card .stat-value { font-size: 1.6rem; font-weight: 700; }
+  .stat-card .stat-label { font-size: .78rem; opacity: .85; }
+  .table th { font-size: .78rem; text-transform: uppercase; letter-spacing: .5px;
+              color: #6b7a99; border-top: none; }
+  .badge-status-1 { background: #d1fae5; color: #065f46; }
+  .badge-status-0 { background: #fee2e2; color: #991b1b; }
+  .wd-bar {
+    background: linear-gradient(90deg,#1a2236,#2a3550);
+    color: #fff; padding: .45rem 1.5rem; font-size: .82rem;
+    display: flex; gap: 1.5rem; align-items: center;
+  }
+  .wd-bar .dot { width:8px;height:8px;border-radius:50%;display:inline-block; }
+  .wd-open  { background:#22c55e; }
+  .wd-close { background:#ef4444; }
+  @media print {
+    #sidebar, #topbar, .no-print { display: none !important; }
+    #main { margin-left: 0; }
+  }
+  /* Mobile responsive */
+  #sidebar-overlay {
+    display: none;
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,.45);
+    z-index: 999;
+  }
+  .hamburger-btn { display: none; }
+  @media (max-width: 767.98px) {
+    #sidebar {
+      transform: translateX(-100%);
+      transition: transform .25s ease;
+      z-index: 1050;
+    }
+    body.nav-open #sidebar     { transform: translateX(0); }
+    body.nav-open #sidebar-overlay { display: block; }
+    #main { margin-left: 0 !important; }
+    .hamburger-btn { display: inline-flex !important; }
+    .wd-bar { padding: .45rem .8rem; flex-wrap: wrap; gap: .6rem; }
+    #topbar {
+      padding: .55rem .8rem;
+      align-items: flex-start;
+      gap: .5rem;
+    }
+    #topbar > .d-flex:last-child {
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    #topbar .page-title { max-width: 58vw; line-height: 1.2; }
+    #topbar form input[name="q"] { width: min(48vw, 180px) !important; }
+    .content { padding: .85rem; }
+    .card { border-radius: 8px; }
+    .table-responsive { border-radius: 8px; }
+    .btn, .form-control, .form-select { min-height: 38px; }
+  }
+</style>
+{% block head %}{% endblock %}
+<meta name="csrf-token" content="{{ csrf_token() }}">
+</head>
+<body>
+
+<div id="sidebar-overlay" onclick="document.body.classList.remove('nav-open')"></div>
+
+<!-- Sidebar -->
+<div id="sidebar">
+  <div class="brand">{{ company.short_name if company else 'MFI' }}<span>.</span></div>
+
+  <div class="nav-label">Main</div>
+  <a href="{{ url_for('dashboard') }}" class="nav-link {% if request.endpoint=='dashboard' %}active{% endif %}">
+    <i class="bi bi-speedometer2"></i> Dashboard
+  </a>
+
+  <div class="nav-label">Operations</div>
+  <a href="{{ url_for('working_day') }}" class="nav-link {% if request.endpoint and 'working_day' in request.endpoint %}active{% endif %}">
+    <i class="bi bi-calendar-check"></i> Working Day
+  </a>
+  {% if session.role in ('admin', 'manager') %}
+  <a href="{{ url_for('controls_home') }}" class="nav-link {% if request.endpoint in ('controls_home','cheque_register','cash_consolidation','member_score','day_close_checklist','message_queue','member_documents') %}active{% endif %}">
+    <i class="bi bi-sliders"></i> Controls
+  </a>
+  <a href="{{ url_for('cheque_register') }}" class="nav-link nav-sub {% if request.endpoint=='cheque_register' %}active{% endif %}">
+    <i class="bi bi-bank"></i> Cheque Register
+  </a>
+  <a href="{{ url_for('cash_consolidation') }}" class="nav-link nav-sub {% if request.endpoint=='cash_consolidation' %}active{% endif %}">
+    <i class="bi bi-cash-stack"></i> Cash Consolidation
+  </a>
+  <a href="{{ url_for('day_close_checklist') }}" class="nav-link nav-sub {% if request.endpoint=='day_close_checklist' %}active{% endif %}">
+    <i class="bi bi-clipboard-check"></i> Day Close Check
+  </a>
+  {% endif %}
+
+  <div class="nav-label">Groups</div>
+  <a href="{{ url_for('groups') }}" class="nav-link {% if request.endpoint and (request.endpoint in ('groups','group_new','group_view','group_edit','collection','loan_group_disburse') or 'member' in request.endpoint or request.endpoint in ('loans','loan_new','loan_detail')) %}active{% endif %}">
+    <i class="bi bi-diagram-3"></i> Groups
+  </a>
+  <a href="{{ url_for('members') }}" class="nav-link nav-sub {% if request.endpoint and 'member' in request.endpoint %}active{% endif %}">
+    <i class="bi bi-people"></i> Members
+  </a>
+  <a href="{{ url_for('meeting_schedule') }}" class="nav-link nav-sub {% if request.endpoint=='meeting_schedule' %}active{% endif %}">
+    <i class="bi bi-calendar3"></i> Meeting Schedule
+  </a>
+  <a href="{{ url_for('collection') }}" class="nav-link nav-sub {% if request.endpoint=='collection' %}active{% endif %}">
+    <i class="bi bi-table"></i> Group Transaction
+  </a>
+  <a href="{{ url_for('loans') }}" class="nav-link nav-sub {% if request.endpoint and request.endpoint in ('loans','loan_new','loan_detail') %}active{% endif %}">
+    <i class="bi bi-cash-stack"></i> Group Loans
+  </a>
+  {% if session.role in ('admin', 'manager') %}
+  <a href="{{ url_for('loan_approvals') }}" class="nav-link nav-sub {% if request.endpoint and 'approval' in request.endpoint %}active{% endif %}">
+    <i class="bi bi-patch-check"></i> Loan Approvals
+  </a>
+  {% endif %}
+  {% if session.role in ('admin', 'manager') %}
+  <a href="{{ url_for('loan_group_disburse') }}" class="nav-link nav-sub {% if request.endpoint=='loan_group_disburse' %}active{% endif %}">
+    <i class="bi bi-people-fill"></i> Bulk Disburse
+  </a>
+  {% endif %}
+  <a href="{{ url_for('individual_loan') }}" class="nav-link nav-sub {% if request.endpoint and request.endpoint in ('individual_loan','individual_loan_new','individual_member_new') %}active{% endif %}">
+    <i class="bi bi-person-check"></i> Individual Loan
+  </a>
+  <a href="{{ url_for('individual_transaction') }}" class="nav-link nav-sub {% if request.endpoint=='individual_transaction' %}active{% endif %}">
+    <i class="bi bi-receipt"></i> Individual Transaction
+  </a>
+  <a href="{{ url_for('savings') }}" class="nav-link nav-sub {% if request.endpoint and 'saving' in request.endpoint %}active{% endif %}">
+    <i class="bi bi-piggy-bank"></i> Savings
+  </a>
+
+  {% if session.role in ('admin', 'manager') %}
+  <div class="nav-label">Setup</div>
+  {% if session.role == 'admin' %}
+  <a href="{{ url_for('officers') }}" class="nav-link {% if request.endpoint and 'officer' in request.endpoint %}active{% endif %}">
+    <i class="bi bi-person-badge"></i> Program Officers
+  </a>
+  <a href="{{ url_for('programs') }}" class="nav-link {% if request.endpoint and 'program' in request.endpoint %}active{% endif %}">
+    <i class="bi bi-collection"></i> Programs
+  </a>
+  {% endif %}
+  <a href="{{ url_for('entities') }}" class="nav-link {% if request.endpoint and 'entity' in request.endpoint %}active{% endif %}">
+    <i class="bi bi-bank2"></i> Business Entities
+  </a>
+  {% endif %}
+
+  {% if session.role in ('admin', 'manager', 'accountant') %}
+  <div class="nav-label">Finance</div>
+  <a href="{{ url_for('gl_accounts') }}" class="nav-link {% if request.endpoint and 'account' in request.endpoint %}active{% endif %}">
+    <i class="bi bi-journal-bookmark"></i> Chart of Accounts
+  </a>
+  <a href="{{ url_for('journal_list') }}" class="nav-link {% if request.endpoint and 'journal' in request.endpoint %}active{% endif %}">
+    <i class="bi bi-journal-text"></i> Journal Entries
+  </a>
+  <a href="{{ url_for('trial_balance') }}" class="nav-link {% if request.endpoint and 'trial' in request.endpoint %}active{% endif %}">
+    <i class="bi bi-bar-chart-line"></i> Trial Balance
+  </a>
+  <a href="{{ url_for('accounting_reconciliation') }}" class="nav-link {% if request.endpoint=='accounting_reconciliation' %}active{% endif %}">
+    <i class="bi bi-check2-square"></i> Reconciliation
+  </a>
+  <a href="{{ url_for('gl_posting_control') }}" class="nav-link {% if request.endpoint=='gl_posting_control' %}active{% endif %}">
+    <i class="bi bi-clipboard-check"></i> GL Posting Control
+  </a>
+  <a href="{{ url_for('income_statement') }}" class="nav-link {% if request.endpoint=='income_statement' %}active{% endif %}">
+    <i class="bi bi-graph-up"></i> Income Statement
+  </a>
+  <a href="{{ url_for('balance_sheet') }}" class="nav-link {% if request.endpoint=='balance_sheet' %}active{% endif %}">
+    <i class="bi bi-layout-text-sidebar-reverse"></i> Balance Sheet
+  </a>
+  <a href="{{ url_for('loan_loss_provision') }}" class="nav-link {% if request.endpoint=='loan_loss_provision' %}active{% endif %}">
+    <i class="bi bi-shield-exclamation"></i> Loan Loss Provision
+  </a>
+  {% endif %}
+
+  <div class="nav-label">Reports</div>
+  <a href="{{ url_for('reports') }}" class="nav-link {% if request.endpoint=='reports' %}active{% endif %}">
+    <i class="bi bi-file-earmark-bar-graph"></i> Reports
+  </a>
+  <a href="{{ url_for('report_cash_collection') }}" class="nav-link nav-sub {% if request.endpoint=='report_cash_collection' %}active{% endif %}">
+    <i class="bi bi-cash-coin"></i> Cash Collection
+  </a>
+  <a href="{{ url_for('report_mcag') }}" class="nav-link nav-sub {% if request.endpoint=='report_mcag' %}active{% endif %}">
+    <i class="bi bi-graph-up-arrow"></i> MCAG Report
+  </a>
+  <a href="{{ url_for('report_arrears') }}" class="nav-link nav-sub {% if request.endpoint=='report_arrears' %}active{% endif %}">
+    <i class="bi bi-clock-history"></i> Loans in Arrears
+  </a>
+  <a href="{{ url_for('report_aging') }}" class="nav-link nav-sub {% if request.endpoint=='report_aging' %}active{% endif %}">
+    <i class="bi bi-layers"></i> Aging Analysis
+  </a>
+  <a href="{{ url_for('report_callover') }}" class="nav-link nav-sub {% if request.endpoint=='report_callover' %}active{% endif %}">
+    <i class="bi bi-people"></i> Call Over
+  </a>
+  {% if session.role in ('admin','manager','accountant') %}
+  <a href="{{ url_for('report_daily_profit') }}" class="nav-link nav-sub {% if request.endpoint=='report_daily_profit' %}active{% endif %}">
+    <i class="bi bi-currency-exchange"></i> Daily Profit
+  </a>
+  <a href="{{ url_for('report_sustainability') }}" class="nav-link nav-sub {% if request.endpoint=='report_sustainability' %}active{% endif %}">
+    <i class="bi bi-speedometer2"></i> Sustainability
+  </a>
+  <a href="{{ url_for('report_alm') }}" class="nav-link nav-sub {% if request.endpoint=='report_alm' %}active{% endif %}">
+    <i class="bi bi-bank"></i> ALM
+  </a>
+  {% endif %}
+
+  {% if session.role == 'admin' %}
+  <div class="nav-label">Admin</div>
+  <form method="post" action="{{ url_for('admin_backup') }}" class="px-2 mb-1">
+    <button type="submit" class="btn btn-sm btn-outline-warning w-100 text-start"
+            onclick="return confirm('Create a database backup now?')"
+            title="Backup database to local backups/ folder">
+      <i class="bi bi-cloud-arrow-down me-1"></i>Backup DB
+    </button>
+  </form>
+  <a href="{{ url_for('admin_users') }}" class="nav-link {% if 'admin_user' in request.endpoint %}active{% endif %}">
+    <i class="bi bi-shield-person"></i> Users
+  </a>
+  <a href="{{ url_for('admin_company') }}" class="nav-link {% if request.endpoint=='admin_company' %}active{% endif %}">
+    <i class="bi bi-building"></i> Company Profile
+  </a>
+  <a href="{{ url_for('admin_audit') }}" class="nav-link {% if 'audit' in request.endpoint %}active{% endif %}">
+    <i class="bi bi-clock-history"></i> Audit Log
+  </a>
+  <a href="{{ url_for('holidays') }}" class="nav-link {% if 'holiday' in request.endpoint %}active{% endif %}">
+    <i class="bi bi-calendar-x"></i> Holidays
+  </a>
+  <a href="{{ url_for('import_data') }}" class="nav-link {% if 'import' in request.endpoint %}active{% endif %}">
+    <i class="bi bi-cloud-arrow-down"></i> Import Data
+  </a>
+  {% endif %}
+
+  <div class="user-bar">
+    <i class="bi bi-person-circle me-1"></i>
+    <strong>{{ session.full_name }}</strong>
+    <span class="badge bg-secondary ms-1" style="font-size:.68rem;">
+      {{ {'admin':'Administrator','manager':'Branch Manager','officer':'Program Officer'}.get(session.role, session.role) }}
+    </span>
+    <a href="{{ url_for('profile') }}" class="d-block text-decoration-none text-secondary mt-1" style="font-size:.78rem;">
+      <i class="bi bi-gear me-1"></i>Profile
+    </a>
+    <a href="{{ url_for('logout') }}" class="d-block text-decoration-none text-danger mt-1" style="font-size:.78rem;">
+      <i class="bi bi-box-arrow-left me-1"></i>Logout
+    </a>
+  </div>
+</div>
+
+<!-- Main -->
+<div id="main">
+  <!-- Working day bar -->
+  {% if current_wd %}
+  <div class="wd-bar">
+    <span><span class="dot wd-open me-1"></span> Working Day Open: <strong>{{ current_wd.date | date_fmt }}</strong></span>
+    <a href="{{ url_for('working_day') }}" class="text-white text-decoration-none" style="font-size:.8rem;">Manage</a>
+  </div>
+  {% else %}
+  <div class="wd-bar" style="background:linear-gradient(90deg,#3d1515,#5a2020);">
+    <span><span class="dot wd-close me-1"></span> No Working Day Open</span>
+    <a href="{{ url_for('working_day') }}" class="text-white text-decoration-none" style="font-size:.8rem;">Open Day</a>
+  </div>
+  {% endif %}
+
+  <!-- Topbar -->
+  <div id="topbar">
+    <div class="d-flex align-items-center gap-2">
+      <button class="hamburger-btn btn btn-sm btn-outline-secondary"
+              onclick="document.body.classList.toggle('nav-open')" title="Menu">
+        <i class="bi bi-list fs-5"></i>
+      </button>
+      <span class="page-title">{% block page_title %}{% endblock %}</span>
+    </div>
+    <div class="d-flex gap-2 align-items-center">
+      <form action="{{ url_for('member_search') }}" method="get" class="d-flex gap-1 no-print">
+        <input name="q" type="text" class="form-control form-control-sm"
+               placeholder="Search member..." style="width:180px;"
+               value="{{ request.args.get('q','') if request.endpoint=='member_search' else '' }}">
+        <button class="btn btn-sm btn-outline-secondary" title="Search members">
+          <i class="bi bi-search"></i>
+        </button>
+      </form>
+      <span class="text-muted" style="font-size:.8rem;">{{ today | date_fmt }}</span>
+      {% block topbar_actions %}{% endblock %}
+    </div>
+  </div>
+
+  <!-- Flash messages -->
+  <div class="content pb-0">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, msg in messages %}
+        <div class="alert alert-{{ category }} alert-dismissible fade show py-2" role="alert">
+          {{ msg }}
+          <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+      {% endfor %}
+    {% endwith %}
+  </div>
+
+  <!-- Page content -->
+  <div class="content pt-2">
+    {% block content %}{% endblock %}
+  </div>
+</div>
+
+<script src="{{ url_for('static', filename='js/bootstrap.bundle.min.js') }}"></script>
+<script>
+// Auto-inject CSRF token into every POST form
+(function() {
+  var meta = document.querySelector('meta[name="csrf-token"]');
+  if (!meta) return;
+  var token = meta.getAttribute('content');
+  document.querySelectorAll('form').forEach(function(f) {
+    if (f.method.toLowerCase() !== 'get' && !f.querySelector('input[name="csrf_token"]')) {
+      var inp = document.createElement('input');
+      inp.type = 'hidden'; inp.name = 'csrf_token'; inp.value = token;
+      f.appendChild(inp);
+    }
+  });
+})();
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function() {
+    navigator.serviceWorker.register('{{ url_for("service_worker") }}')
+      .catch(function() {});
+  });
+}
+</script>
+<script>
+document.querySelectorAll('#sidebar .nav-link').forEach(function(el) {
+  el.addEventListener('click', function() {
+    document.querySelectorAll('#sidebar .nav-link').forEach(function(link) {
+      link.classList.remove('active');
+    });
+    this.classList.add('active');
+    if (window.innerWidth < 768) {
+      document.body.classList.remove('nav-open');
+    }
+  });
+});
+
+// Scroll sidebar so the active link is visible on page load
+var activeLink = document.querySelector('#sidebar .nav-link.active');
+if (activeLink) {
+  activeLink.scrollIntoView({ block: 'nearest' });
+}
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

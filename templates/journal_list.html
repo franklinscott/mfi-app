@@ -1,0 +1,69 @@
+{% extends 'base.html' %}
+{% block title %}Journal Entries{% endblock %}
+{% block page_title %}Journal Entries{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('journal') }}" class="btn btn-sm btn-primary">
+  <i class="bi bi-plus-lg me-1"></i>New Entry
+</a>
+{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover mb-0 align-middle">
+        <thead class="table-light">
+          <tr>
+            <th class="ps-3">#</th>
+            <th>Date</th>
+            <th>Reference</th>
+            <th>Description</th>
+            <th class="text-end">Lines</th>
+            <th class="text-end">Debit Total</th>
+            <th>By</th>
+            <th class="pe-3 no-print">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for e in entries %}
+          <tr>
+            <td class="ps-3">{{ e.id }}</td>
+            <td>{{ e.entry_date | date_fmt }}</td>
+            <td>{{ e.reference or '-' }}</td>
+            <td>
+              {{ e.description or '-' }}
+              {% if e.reversed_by_entry_id %}
+              <span class="badge bg-warning text-dark ms-1">Reversed by #{{ e.reversed_by_entry_id }}</span>
+              {% elif e.reversal_of_entry_id %}
+              <span class="badge bg-secondary ms-1">Reversal of #{{ e.reversal_of_entry_id }}</span>
+              {% endif %}
+            </td>
+            <td class="text-end">{{ e.line_count }}</td>
+            <td class="text-end">{{ e.total_debit | currency }}</td>
+            <td>{{ e.created_by }}</td>
+            <td class="pe-3 no-print" style="min-width:360px">
+              {% if not e.reversed_by_entry_id and not e.reversal_of_entry_id %}
+              <form method="post" action="{{ url_for('journal_reverse', id=e.id) }}"
+                    class="d-flex gap-1"
+                    onsubmit="return confirm('Reverse journal entry #{{ e.id }}? This posts an opposite journal and keeps the audit trail.')">
+                <input type="date" name="entry_date" class="form-control form-control-sm"
+                       value="{{ today }}" style="width:130px">
+                <input name="reason" class="form-control form-control-sm"
+                       placeholder="Reason" required minlength="5" style="min-width:150px">
+                <button class="btn btn-sm btn-outline-danger">Reverse</button>
+              </form>
+              {% else %}
+              <span class="text-muted small">Locked</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="8" class="text-center text-muted py-3">No journal entries found</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

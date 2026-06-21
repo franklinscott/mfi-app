@@ -1,0 +1,111 @@
+{% extends 'base.html' %}
+{% block title %}PAR Report{% endblock %}
+{% block page_title %}Portfolio at Risk (PAR){% endblock %}
+
+{% block content %}
+<div class="card mb-3 no-print">
+  <div class="card-body py-2">
+    <form class="d-flex gap-2 align-items-end" method="get">
+      <div>
+        <label class="form-label mb-1 fw-semibold small">As of Date</label>
+        <input name="date" type="date" class="form-control form-control-sm" value="{{ as_of }}">
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm">
+        <i class="bi bi-bar-chart me-1"></i>Generate
+      </button>
+    </form>
+  </div>
+</div>
+
+<!-- PAR Summary -->
+<div class="row g-3 mb-3">
+  <div class="col-md-3">
+    <div class="card border-0 bg-light">
+      <div class="card-body py-2 px-3">
+        <div class="small text-muted">Total Portfolio</div>
+        <div class="fw-bold fs-5">{{ total_portfolio | currency }}</div>
+      </div>
+    </div>
+  </div>
+  {% for b in par_summary %}
+  {% set colors = ['primary','warning','orange','danger'] %}
+  <div class="col-md-2">
+    <div class="card border-0 bg-light">
+      <div class="card-body py-2 px-3">
+        <div class="small text-muted">{{ b.label }}</div>
+        <div class="fw-bold">{{ b.amount | currency }}</div>
+        <div class="small text-danger">{{ b.pct }}%</div>
+        <div class="small text-muted">{{ b.count }} loan(s)</div>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+{% if data %}
+<div class="card">
+  <div class="card-header bg-white fw-semibold py-2 d-flex justify-content-between">
+    <span><i class="bi bi-exclamation-triangle me-1 text-danger"></i>Overdue Loans as of {{ as_of | date_fmt }}</span>
+    <button onclick="window.print()" class="btn btn-sm btn-outline-secondary no-print">
+      <i class="bi bi-printer me-1"></i>Print
+    </button>
+  </div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-sm table-hover mb-0">
+        <thead class="table-light">
+          <tr>
+            <th class="ps-3">PB#</th>
+            <th>Member</th>
+            <th>Group</th>
+            <th>Officer</th>
+            <th>Program</th>
+            <th class="text-end">Disbursed</th>
+            <th class="text-end">Outstanding</th>
+            <th class="text-end text-danger">Overdue</th>
+            <th class="text-end">Days Late</th>
+            <th>PAR Class</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in data %}
+          {% set d = r.days_overdue or 0 %}
+          {% if d <= 30 %}
+            {% set par_cls = 'PAR 1-30' %}{% set badge = 'bg-primary' %}
+          {% elif d <= 60 %}
+            {% set par_cls = 'PAR 31-60' %}{% set badge = 'bg-warning text-dark' %}
+          {% elif d <= 90 %}
+            {% set par_cls = 'PAR 61-90' %}{% set badge = 'bg-orange text-dark' %}
+          {% else %}
+            {% set par_cls = 'PAR >90' %}{% set badge = 'bg-danger' %}
+          {% endif %}
+          <tr>
+            <td class="ps-3">{{ r.passbook_no }}</td>
+            <td>{{ r.member_name }}</td>
+            <td>{{ r.group_name }}</td>
+            <td>{{ r.officer_name }}</td>
+            <td>{{ r.program_name }}</td>
+            <td class="text-end">{{ r.disbursed_amount | currency }}</td>
+            <td class="text-end">{{ r.outstanding | currency }}</td>
+            <td class="text-end text-danger fw-semibold">{{ r.overdue_amount | currency }}</td>
+            <td class="text-end fw-semibold {% if d > 60 %}text-danger{% elif d > 30 %}text-warning{% endif %}">{{ d }}</td>
+            <td><span class="badge {{ badge }}">{{ par_cls }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot class="table-secondary fw-semibold">
+          <tr>
+            <td colspan="6" class="ps-3">TOTAL ({{ data | length }} loans)</td>
+            <td class="text-end">{{ data | sum(attribute='outstanding') | currency }}</td>
+            <td class="text-end text-danger">{{ data | sum(attribute='overdue_amount') | currency }}</td>
+            <td colspan="2"></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="alert alert-success"><i class="bi bi-check-circle me-1"></i>No overdue loans as of {{ as_of | date_fmt }}.</div>
+{% endif %}
+{% endblock %}

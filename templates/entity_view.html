@@ -1,0 +1,136 @@
+{% extends 'base.html' %}
+{% block title %}{{ e.name }}{% endblock %}
+{% block page_title %}{{ e.name }}{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('entity_edit', id=e.id) }}" class="btn btn-sm btn-outline-primary">
+  <i class="bi bi-pencil me-1"></i>Edit
+</a>
+<form method="post" action="{{ url_for('entity_toggle', id=e.id) }}" class="d-inline">
+  <button class="btn btn-sm {% if e.is_active %}btn-outline-warning{% else %}btn-outline-success{% endif %}">
+    <i class="bi {% if e.is_active %}bi-pause-circle{% else %}bi-play-circle{% endif %} me-1"></i>
+    {{ 'Deactivate' if e.is_active else 'Activate' }}
+  </button>
+</form>
+{% if session.role == 'admin' %}
+<form method="post" action="{{ url_for('entity_delete', id=e.id) }}" class="d-inline"
+      onsubmit="return confirm('Delete {{ e.name }}? This cannot be undone.')">
+  <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash me-1"></i>Delete</button>
+</form>
+{% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="row g-3" style="max-width:780px;">
+
+  <!-- Identity card -->
+  <div class="col-12">
+    <div class="card">
+      <div class="card-body">
+        <div class="d-flex align-items-center gap-3 mb-3">
+          <div class="rounded-circle bg-light d-flex align-items-center justify-content-center"
+               style="width:54px;height:54px;flex-shrink:0;">
+            <i class="bi {{ icon }} fs-3 text-primary"></i>
+          </div>
+          <div>
+            <h5 class="mb-0 fw-bold">{{ e.name }}</h5>
+            <div class="text-muted small">
+              {{ label }}
+              {% if not e.is_active %}
+              <span class="badge bg-secondary ms-2">Inactive</span>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+
+        <div class="row g-2">
+          {% if e.account_number %}
+          <div class="col-sm-6">
+            <div class="small text-muted">Account Number</div>
+            <div class="fw-semibold font-monospace">{{ e.account_number }}</div>
+          </div>
+          {% endif %}
+          {% if e.account_name %}
+          <div class="col-sm-6">
+            <div class="small text-muted">Account Name</div>
+            <div class="fw-semibold">{{ e.account_name }}</div>
+          </div>
+          {% endif %}
+          {% if e.branch %}
+          <div class="col-sm-6">
+            <div class="small text-muted">Branch</div>
+            <div>{{ e.branch }}</div>
+          </div>
+          {% endif %}
+          {% if e.swift_code %}
+          <div class="col-sm-6">
+            <div class="small text-muted">SWIFT / BIC</div>
+            <div class="font-monospace">{{ e.swift_code }}</div>
+          </div>
+          {% endif %}
+          {% if e.gl_code %}
+          <div class="col-sm-6">
+            <div class="small text-muted">GL Account</div>
+            <div>
+              <span class="badge bg-light text-dark border">
+                <i class="bi bi-journal-bookmark me-1"></i>{{ e.gl_code }} — {{ e.gl_name }}
+              </span>
+            </div>
+          </div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Contact -->
+  {% if e.contact_person or e.phone or e.email or e.address %}
+  <div class="col-12">
+    <div class="card">
+      <div class="card-header bg-white fw-semibold py-2">
+        <i class="bi bi-person-lines-fill me-2 text-muted"></i>Contact
+      </div>
+      <div class="card-body">
+        <table class="table table-sm mb-0">
+          {% if e.contact_person %}
+          <tr><th style="width:140px;" class="text-muted fw-normal">Contact Person</th><td>{{ e.contact_person }}</td></tr>
+          {% endif %}
+          {% if e.phone %}
+          <tr><th class="text-muted fw-normal">Phone</th>
+            <td><a href="tel:{{ e.phone }}" class="text-decoration-none">{{ e.phone }}</a></td></tr>
+          {% endif %}
+          {% if e.email %}
+          <tr><th class="text-muted fw-normal">Email</th>
+            <td><a href="mailto:{{ e.email }}" class="text-decoration-none">{{ e.email }}</a></td></tr>
+          {% endif %}
+          {% if e.address %}
+          <tr><th class="text-muted fw-normal">Address</th><td>{{ e.address }}</td></tr>
+          {% endif %}
+        </table>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Notes -->
+  {% if e.notes %}
+  <div class="col-12">
+    <div class="card">
+      <div class="card-header bg-white fw-semibold py-2">
+        <i class="bi bi-sticky me-2 text-muted"></i>Notes
+      </div>
+      <div class="card-body">
+        <p class="mb-0" style="white-space:pre-line;">{{ e.notes }}</p>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="col-12">
+    <a href="{{ url_for('entities') }}" class="btn btn-sm btn-outline-secondary">
+      <i class="bi bi-arrow-left me-1"></i>Back to Entities
+    </a>
+  </div>
+
+</div>
+{% endblock %}

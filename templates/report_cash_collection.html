@@ -1,0 +1,121 @@
+{% extends 'base.html' %}
+{% block title %}Cash Collection Summary{% endblock %}
+{% block page_title %}Cash Collection Summary{% endblock %}
+
+{% block topbar_actions %}
+<button onclick="window.print()" class="btn btn-sm btn-outline-secondary no-print">
+  <i class="bi bi-printer me-1"></i>Print
+</button>
+{% endblock %}
+
+{% block content %}
+<!-- Filter bar -->
+<div class="card mb-3 no-print">
+  <div class="card-body py-2">
+    <form class="row g-2 align-items-end" method="get">
+      <div class="col-auto">
+        <label class="form-label mb-1 fw-semibold small">From</label>
+        <input name="from" type="date" class="form-control form-control-sm" value="{{ q_from }}">
+      </div>
+      <div class="col-auto">
+        <label class="form-label mb-1 fw-semibold small">To</label>
+        <input name="to" type="date" class="form-control form-control-sm" value="{{ q_to }}">
+      </div>
+      <div class="col-auto">
+        <label class="form-label mb-1 fw-semibold small">Group</label>
+        <select name="group_id" class="form-select form-select-sm" style="min-width:180px;">
+          <option value="">— All Groups —</option>
+          {% for g in groups_list %}
+          <option value="{{ g.id }}" {% if q_group==g.id %}selected{% endif %}>{{ g.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-auto">
+        <button type="submit" class="btn btn-primary btn-sm">
+          <i class="bi bi-funnel me-1"></i>Filter
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Grand total cards -->
+<div class="row g-3 mb-3">
+  <div class="col-6 col-md-3">
+    <div class="card text-center py-2">
+      <div class="text-muted small">Loan Collected</div>
+      <div class="fw-bold fs-5 text-primary">{{ grand.loan | currency }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card text-center py-2">
+      <div class="text-muted small">Savings Deposits</div>
+      <div class="fw-bold fs-5 text-success">{{ grand.savings | currency }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card text-center py-2">
+      <div class="text-muted small">Group Fund</div>
+      <div class="fw-bold fs-5 text-warning">{{ grand.gf | currency }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card text-center py-2 border-dark">
+      <div class="text-muted small">Grand Total</div>
+      <div class="fw-bold fs-5">{{ grand.total | currency }}</div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header bg-white fw-semibold py-2">
+    {{ summary | length }} record(s) &nbsp;|&nbsp;
+    <span class="text-muted small">{{ q_from | date_fmt }} — {{ q_to | date_fmt }}</span>
+  </div>
+  <div class="card-body p-0">
+    <table class="table table-sm table-hover mb-0">
+      <thead class="table-dark">
+        <tr>
+          <th class="ps-3">Date</th>
+          <th>Group</th>
+          <th class="text-end">Loan</th>
+          <th class="text-end">Savings</th>
+          <th class="text-end">Grp Fund</th>
+          <th class="text-end pe-3">Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% set ns = namespace(prev_date='') %}
+        {% for r in summary %}
+        <tr {% if r.cdate != ns.prev_date and loop.index > 1 %}class="border-top border-2"{% endif %}>
+          <td class="ps-3">
+            {% if r.cdate != ns.prev_date %}
+            <strong>{{ r.cdate | date_fmt }}</strong>
+            {% set ns.prev_date = r.cdate %}
+            {% endif %}
+          </td>
+          <td>{{ r.gname }}</td>
+          <td class="text-end">{{ r.loan | currency if r.loan else '—' }}</td>
+          <td class="text-end text-success">{{ r.savings | currency if r.savings else '—' }}</td>
+          <td class="text-end text-warning-emphasis">{{ r.gf | currency if r.gf else '—' }}</td>
+          <td class="text-end fw-semibold pe-3">{{ r.total | currency }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-center text-muted py-4">No collection data found for this period.</td></tr>
+        {% endfor %}
+      </tbody>
+      {% if summary %}
+      <tfoot class="table-secondary">
+        <tr>
+          <td colspan="2" class="ps-3 fw-bold">GRAND TOTAL</td>
+          <td class="text-end fw-bold">{{ grand.loan | currency }}</td>
+          <td class="text-end fw-bold text-success">{{ grand.savings | currency }}</td>
+          <td class="text-end fw-bold">{{ grand.gf | currency }}</td>
+          <td class="text-end fw-bold pe-3">{{ grand.total | currency }}</td>
+        </tr>
+      </tfoot>
+      {% endif %}
+    </table>
+  </div>
+</div>
+{% endblock %}

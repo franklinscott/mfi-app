@@ -1,0 +1,65 @@
+{% extends 'base.html' %}
+{% block title %}Profile{% endblock %}
+{% block page_title %}My Profile{% endblock %}
+
+{% block content %}
+<div class="row g-3">
+  <div class="col-md-5">
+    {% if session.force_password_change %}
+    <div class="alert alert-warning">
+      Change the initial/default password before using the system.
+    </div>
+    {% endif %}
+    <div class="card">
+      <div class="card-header bg-white fw-semibold py-3">Account Details</div>
+      <div class="card-body">
+        <form method="post">
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Full Name</label>
+            <input name="full_name" class="form-control" value="{{ u.full_name or session.full_name }}" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Current Password <span class="text-danger">*</span></label>
+            <input name="current_password" type="password" class="form-control" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">
+              New Password {% if session.force_password_change %}<span class="text-danger">*</span>{% endif %}
+            </label>
+            <input name="new_password" type="password" class="form-control"
+                   {% if session.force_password_change %}required{% endif %} minlength="8">
+            <div class="form-text">Use at least 8 characters with uppercase and a digit.</div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">
+              Confirm New Password {% if session.force_password_change %}<span class="text-danger">*</span>{% endif %}
+            </label>
+            <input name="confirm_password" type="password" class="form-control"
+                   {% if session.force_password_change %}required{% endif %}>
+          </div>
+          <button type="submit" class="btn btn-primary">
+            <i class="bi bi-save me-1"></i>Save Profile
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-md-5">
+    <div class="card">
+      <div class="card-header bg-white fw-semibold py-3">Account Info</div>
+      <div class="card-body">
+        <table class="table table-sm table-borderless mb-0">
+          <tr><th style="width:120px">Username</th><td>{{ session.username }}</td></tr>
+          <tr><th>Full Name</th><td>{{ session.full_name }}</td></tr>
+          <tr><th>Role</th><td>
+            <span class="badge {% if session.role=='admin' %}bg-danger{% else %}bg-secondary{% endif %}">
+              {{ session.role }}
+            </span>
+          </td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

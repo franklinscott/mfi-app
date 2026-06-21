@@ -1,0 +1,51 @@
+{% extends 'base.html' %}
+{% block title %}Chart of Accounts{% endblock %}
+{% block page_title %}Chart of Accounts{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('gl_account_new') }}" class="btn btn-sm btn-primary">
+  <i class="bi bi-plus-lg me-1"></i>New Account
+</a>
+{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-body p-0">
+    <table class="table table-hover mb-0">
+      <thead class="table-light">
+        <tr>
+          <th class="ps-3">Code</th>
+          <th>Name</th>
+          <th>Type</th>
+          <th class="pe-3">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% set types = ['ASSET','LIABILITY','EQUITY','INCOME','EXPENSE'] %}
+        {% for t in types %}
+          {% set group = accounts | selectattr('type','eq',t) | list %}
+          {% if group %}
+          <tr class="table-light">
+            <td colspan="4" class="ps-3 fw-bold text-uppercase" style="font-size:.75rem;letter-spacing:.5px;">
+              {{ t }}
+            </td>
+          </tr>
+          {% for a in group %}
+          <tr>
+            <td class="ps-3"><code>{{ a.code }}</code></td>
+            <td>{{ a.name }}</td>
+            <td><span class="badge bg-light text-dark border">{{ a.type }}</span></td>
+            <td class="pe-3">
+              <span class="badge {% if a.is_active %}bg-success{% else %}bg-secondary{% endif %}">
+                {{ 'Active' if a.is_active else 'Inactive' }}
+              </span>
+            </td>
+          </tr>
+          {% endfor %}
+          {% endif %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

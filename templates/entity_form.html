@@ -1,0 +1,121 @@
+{% extends 'base.html' %}
+{% block title %}{{ 'Edit' if e else 'Add' }} Entity{% endblock %}
+{% block page_title %}{{ 'Edit' if e else 'Add' }} Business Entity{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:780px;">
+  <div class="card-body">
+    <form method="post">
+
+      <div class="row g-3 mb-3">
+        <div class="col-md-8">
+          <label class="form-label fw-semibold">Name <span class="text-danger">*</span></label>
+          <input name="name" type="text" class="form-control" required
+                 value="{{ e.name if e else '' }}" placeholder="e.g. GCB Bank Ltd — Kumasi Branch">
+        </div>
+        <div class="col-md-4">
+          <label class="form-label fw-semibold">Type <span class="text-danger">*</span></label>
+          <select name="entity_type" class="form-select" id="entityType" onchange="toggleFields()">
+            {% for code, label in entity_types %}
+            <option value="{{ code }}" {% if e and e.entity_type == code %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+
+      <!-- Bank / account fields -->
+      <div id="accountFields">
+        <div class="row g-3 mb-3">
+          <div class="col-md-5">
+            <label class="form-label fw-semibold">Account Number</label>
+            <input name="account_number" type="text" class="form-control"
+                   value="{{ e.account_number if e else '' }}" placeholder="MFI's account number">
+          </div>
+          <div class="col-md-5">
+            <label class="form-label fw-semibold">Account Name</label>
+            <input name="account_name" type="text" class="form-control"
+                   value="{{ e.account_name if e else '' }}" placeholder="Name on the account">
+          </div>
+          <div class="col-md-2">
+            <label class="form-label fw-semibold">SWIFT / BIC</label>
+            <input name="swift_code" type="text" class="form-control" maxlength="20"
+                   value="{{ e.swift_code if e else '' }}" placeholder="Optional">
+          </div>
+        </div>
+        <div class="row g-3 mb-3">
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Branch</label>
+            <input name="branch" type="text" class="form-control"
+                   value="{{ e.branch if e else '' }}" placeholder="Branch name or location">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Link to GL Account</label>
+            <select name="gl_account_id" class="form-select">
+              <option value="">— None —</option>
+              {% for a in gl_accs %}
+              <option value="{{ a.id }}"
+                {% if e and e.gl_account_id == a.id %}selected{% endif %}>
+                {{ a.code }} — {{ a.name }}
+              </option>
+              {% endfor %}
+            </select>
+            <div class="form-text">Links this entity to a balance sheet line for reporting.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Contact -->
+      <hr class="my-3">
+      <h6 class="fw-semibold text-muted mb-3">Contact Information</h6>
+      <div class="row g-3 mb-3">
+        <div class="col-md-5">
+          <label class="form-label fw-semibold">Contact Person</label>
+          <input name="contact_person" type="text" class="form-control"
+                 value="{{ e.contact_person if e else '' }}">
+        </div>
+        <div class="col-md-3">
+          <label class="form-label fw-semibold">Phone</label>
+          <input name="phone" type="tel" class="form-control"
+                 value="{{ e.phone if e else '' }}">
+        </div>
+        <div class="col-md-4">
+          <label class="form-label fw-semibold">Email</label>
+          <input name="email" type="email" class="form-control"
+                 value="{{ e.email if e else '' }}">
+        </div>
+      </div>
+      <div class="mb-3">
+        <label class="form-label fw-semibold">Address</label>
+        <input name="address" type="text" class="form-control"
+               value="{{ e.address if e else '' }}">
+      </div>
+      <div class="mb-4">
+        <label class="form-label fw-semibold">Notes</label>
+        <textarea name="notes" class="form-control" rows="2"
+                  placeholder="Any additional information…">{{ e.notes if e else '' }}</textarea>
+      </div>
+
+      <div class="d-flex gap-2">
+        <button type="submit" class="btn btn-primary">
+          <i class="bi bi-check-lg me-1"></i>{{ 'Save Changes' if e else 'Add Entity' }}
+        </button>
+        <a href="{{ url_for('entity_view', id=e.id) if e else url_for('entities') }}"
+           class="btn btn-outline-secondary">Cancel</a>
+      </div>
+
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const ACCOUNT_TYPES = ['BANK','RURAL_BANK','MOBILE_MONEY','INSURANCE'];
+function toggleFields() {
+  const t = document.getElementById('entityType').value;
+  document.getElementById('accountFields').style.display =
+    ACCOUNT_TYPES.includes(t) ? '' : 'none';
+}
+document.addEventListener('DOMContentLoaded', toggleFields);
+</script>
+{% endblock %}

@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+{% block title %}{{ 'Edit' if o else 'New' }} Officer{% endblock %}
+{% block page_title %}{{ 'Edit' if o else 'New' }} Program Officer{% endblock %}
+
+{% block content %}
+<div class="row">
+  <div class="col-md-6 col-lg-4">
+    <div class="card">
+      <div class="card-body">
+        <form method="post">
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Full Name <span class="text-danger">*</span></label>
+            <input name="name" type="text" class="form-control" value="{{ o.name if o else '' }}" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Code <span class="text-danger">*</span></label>
+            <input name="code" type="number" class="form-control" value="{{ o.code if o else '' }}" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Phone</label>
+            <input name="phone" type="text" class="form-control" value="{{ o.phone if o else '' }}">
+          </div>
+          {% if o %}
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Status</label>
+            <select name="status" class="form-select">
+              <option value="1" {% if o.status==1 %}selected{% endif %}>Active</option>
+              <option value="0" {% if o.status==0 %}selected{% endif %}>Inactive</option>
+            </select>
+          </div>
+          {% endif %}
+          <div class="d-flex gap-2 mt-4">
+            <button type="submit" class="btn btn-primary">
+              <i class="bi bi-save me-1"></i>Save
+            </button>
+            <a href="{{ url_for('officers') }}" class="btn btn-secondary">Cancel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

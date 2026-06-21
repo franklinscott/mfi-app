@@ -1,0 +1,67 @@
+{% extends 'base.html' %}
+{% block title %}Accounting Reconciliation{% endblock %}
+{% block page_title %}Accounting Reconciliation{% endblock %}
+
+{% block content %}
+<div class="card mb-3">
+  <div class="card-body">
+    <form class="row g-2 align-items-end" method="get">
+      <div class="col-sm-4 col-md-3">
+        <label class="form-label fw-semibold">As of</label>
+        <input type="date" name="date" value="{{ as_of }}" class="form-control">
+      </div>
+      <div class="col-auto">
+        <button class="btn btn-primary"><i class="bi bi-arrow-repeat me-1"></i>Refresh</button>
+      </div>
+      <div class="col text-sm-end">
+        {% if total_mismatch == 0 %}
+          <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2">
+            All checked balances agree
+          </span>
+        {% else %}
+          <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-3 py-2">
+            Mismatch: {{ total_mismatch|currency }}
+          </span>
+        {% endif %}
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>Area</th>
+          <th>GL Account</th>
+          <th class="text-end">Operational Balance</th>
+          <th class="text-end">GL Balance</th>
+          <th class="text-end">Difference</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in checks %}
+        <tr>
+          <td class="fw-semibold">{{ c.area }}</td>
+          <td><span class="badge bg-light text-dark border">{{ c.account }}</span></td>
+          <td class="text-end">{{ c.operational|currency }}</td>
+          <td class="text-end">{{ c.gl|currency }}</td>
+          <td class="text-end {% if not c.ok %}text-danger fw-semibold{% endif %}">
+            {{ c.difference|currency }}
+          </td>
+          <td>
+            {% if c.ok %}
+              <span class="badge bg-success-subtle text-success border border-success-subtle">OK</span>
+            {% else %}
+              <span class="badge bg-danger-subtle text-danger border border-danger-subtle">Review</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,63 @@
+{% extends 'base.html' %}
+{% block title %}Member Character Score{% endblock %}
+{% block page_title %}Member Character Score{% endblock %}
+
+{% block content %}
+<div class="card mb-3">
+  <div class="card-body">
+    <form method="get" class="row g-2 align-items-end">
+      <div class="col-md-8">
+        <label class="form-label fw-semibold">Find Member</label>
+        <input name="q" class="form-control" value="{{ q }}" placeholder="Name, passbook number, or national ID">
+      </div>
+      <div class="col-md-4">
+        <button class="btn btn-primary w-100"><i class="bi bi-search me-1"></i>Check Score</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if q and not member %}
+<div class="alert alert-warning">No member found for "{{ q }}".</div>
+{% endif %}
+
+{% if member and score %}
+<div class="row g-3">
+  <div class="col-lg-4">
+    <div class="card">
+      <div class="card-body text-center">
+        <div class="display-4 fw-bold {% if score.grade in ('A','B') %}text-success{% elif score.grade=='C' %}text-warning{% else %}text-danger{% endif %}">
+          {{ score.score }}
+        </div>
+        <div class="h5 mb-1">Grade {{ score.grade }}</div>
+        <div class="text-muted small mb-3">Character and payment behavior</div>
+        <a href="{{ url_for('member_view', id=member.id) }}" class="btn btn-sm btn-outline-primary">
+          <i class="bi bi-person-lines-fill me-1"></i>Open Member
+        </a>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-8">
+    <div class="card">
+      <div class="card-header bg-white fw-semibold py-3">{{ member.name }} <span class="text-muted small">PB {{ member.passbook_no }}</span></div>
+      <div class="card-body">
+        <div class="row g-3">
+          <div class="col-md-3"><div class="text-muted small">Loans</div><div class="h5">{{ score.loans }}</div></div>
+          <div class="col-md-3"><div class="text-muted small">Closed Cycles</div><div class="h5">{{ score.closed }}</div></div>
+          <div class="col-md-3"><div class="text-muted small">On-time Paid</div><div class="h5">{{ score.on_time_pct }}%</div></div>
+          <div class="col-md-3"><div class="text-muted small">Active Overdue</div><div class="h5">{{ score.active_overdue | currency }}</div></div>
+          <div class="col-md-3"><div class="text-muted small">Late Installments</div><div class="h5">{{ score.late }}</div></div>
+          <div class="col-md-3"><div class="text-muted small">Missed Installments</div><div class="h5">{{ score.missed }}</div></div>
+          <div class="col-md-3"><div class="text-muted small">Write-offs</div><div class="h5">{{ score.writeoffs }}</div></div>
+          <div class="col-md-3"><div class="text-muted small">Recommendation</div>
+            <div class="fw-semibold">
+              {% if score.grade in ('A','B') %}Good borrower{% elif score.grade=='C' %}Review carefully{% else %}High risk{% endif %}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MicroFinance Offline</title>
+<style>
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    font-family: Arial, sans-serif;
+    background: #f0f2f5;
+    color: #1a2236;
+  }
+  main {
+    width: min(92vw, 420px);
+    background: #fff;
+    border-radius: 10px;
+    padding: 24px;
+    box-shadow: 0 8px 30px rgba(26,34,54,.12);
+  }
+  h1 { margin: 0 0 10px; font-size: 1.35rem; }
+  p { line-height: 1.5; color: #4b5563; }
+  button {
+    border: 0;
+    border-radius: 6px;
+    background: #1a2236;
+    color: #fff;
+    padding: 10px 14px;
+    font-weight: 600;
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Connection needed</h1>
+  <p>MicroFinance is installed on this device, but financial records need the office server before they can open or save.</p>
+  <p>Reconnect to the office Wi-Fi/LAN, then try again.</p>
+  <button onclick="location.reload()">Retry</button>
+</main>
+</body>
+</html>

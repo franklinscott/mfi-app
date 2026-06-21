@@ -1,0 +1,140 @@
+{% extends 'base.html' %}
+{% block title %}Top Sheet{% endblock %}
+{% block page_title %}Top Sheet — Branch Portfolio{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('report_top_sheet', as_of=as_of, officer_id=officer_id or '', fmt='xlsx') }}"
+   class="btn btn-sm btn-outline-success no-print">
+  <i class="bi bi-file-earmark-excel me-1"></i>Excel
+</a>
+<button onclick="window.print()" class="btn btn-sm btn-outline-secondary no-print">
+  <i class="bi bi-printer me-1"></i>Print
+</button>
+{% endblock %}
+
+{% block content %}
+<!-- Filter bar -->
+<form method="get" class="row g-2 mb-4 align-items-end no-print">
+  <div class="col-auto">
+    <label class="form-label fw-semibold mb-1">Officer</label>
+    <select name="officer_id" class="form-select">
+      <option value="">All Officers</option>
+      {% for o in officers %}
+      <option value="{{ o.id }}" {% if officer_id == o.id %}selected{% endif %}>{{ o.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-auto">
+    <label class="form-label fw-semibold mb-1">As of</label>
+    <input name="as_of" type="date" class="form-control" value="{{ as_of }}">
+  </div>
+  <div class="col-auto">
+    <button class="btn btn-primary">View</button>
+  </div>
+</form>
+
+<!-- Print header -->
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div class="text-muted small">As at: <strong>{{ as_of | date_fmt }}</strong>
+    {% if officer_id %} &nbsp;·&nbsp; Officer filter applied{% endif %}
+  </div>
+  <div class="text-muted small">{{ group_rows | length }} group(s)</div>
+</div>
+
+{% if not group_rows %}
+<div class="alert alert-info">No active groups found.</div>
+{% else %}
+
+<div class="table-responsive">
+  <table class="table table-sm table-hover table-bordered mb-0" style="font-size:0.85rem;">
+    <thead class="table-dark">
+      <tr>
+        <th style="width:36px">#</th>
+        <th>Group</th>
+        <th>Officer</th>
+        <th class="text-center" style="width:42px">Day</th>
+        <th class="text-center" style="width:70px">Members</th>
+        <th class="text-center" style="width:70px">Loans</th>
+        <th class="text-end" style="width:110px">Disbursed</th>
+        <th class="text-end" style="width:110px">Outstanding</th>
+        <th class="text-end" style="width:100px">Overdue</th>
+        <th class="text-end" style="width:110px">Savings</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in group_rows %}
+      <tr>
+        <td class="text-muted">{{ loop.index }}</td>
+        <td class="fw-semibold">{{ r.group_name }}</td>
+        <td>{{ r.officer_name }}</td>
+        <td class="text-center">
+          <span class="badge bg-secondary">{{ r.day_label }}</span>
+        </td>
+        <td class="text-center">{{ r.member_count }}</td>
+        <td class="text-center">{{ r.active_loans }}</td>
+        <td class="text-end">{{ r.total_disbursed | currency }}</td>
+        <td class="text-end fw-semibold text-primary">{{ r.total_outstanding | currency }}</td>
+        <td class="text-end {% if r.total_overdue | float > 0 %}text-danger fw-semibold{% else %}text-muted{% endif %}">
+          {{ r.total_overdue | currency }}
+        </td>
+        <td class="text-end text-success">{{ r.total_savings | currency }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot class="table-light fw-bold" style="border-top:2px solid #333;">
+      <tr>
+        <td colspan="4" class="text-end">TOTAL</td>
+        <td class="text-center">{{ totals.member_count | int }}</td>
+        <td class="text-center">{{ totals.active_loans | int }}</td>
+        <td class="text-end">{{ totals.total_disbursed | currency }}</td>
+        <td class="text-end text-primary">{{ totals.total_outstanding | currency }}</td>
+        <td class="text-end text-danger">{{ totals.total_overdue | currency }}</td>
+        <td class="text-end text-success">{{ totals.total_savings | currency }}</td>
+      </tr>
+    </tfoot>
+  </table>
+</div>
+
+<!-- Summary cards -->
+<div class="row g-3 mt-3 no-print">
+  <div class="col-6 col-md-3">
+    <div class="card border-0 shadow-sm">
+      <div class="card-body py-2">
+        <div class="text-muted small">Total Members</div>
+        <div class="fs-5 fw-bold">{{ totals.member_count | int }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card border-0 shadow-sm">
+      <div class="card-body py-2">
+        <div class="text-muted small">Gross Loan Portfolio</div>
+        <div class="fs-5 fw-bold text-primary">{{ totals.total_outstanding | currency }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card border-0 shadow-sm">
+      <div class="card-body py-2">
+        <div class="text-muted small">Total Overdue</div>
+        <div class="fs-5 fw-bold text-danger">{{ totals.total_overdue | currency }}</div>
+        {% if totals.total_outstanding %}
+        <div class="text-muted small">
+          PAR: {{ "%.1f" % (totals.total_overdue / totals.total_outstanding * 100) }}%
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card border-0 shadow-sm">
+      <div class="card-body py-2">
+        <div class="text-muted small">Total Savings</div>
+        <div class="fs-5 fw-bold text-success">{{ totals.total_savings | currency }}</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% endif %}
+{% endblock %}

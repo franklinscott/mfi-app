@@ -1,0 +1,40 @@
+{# Pagination controls.
+   base_url: URL without a page param, e.g. url_for('members', q=q, status=status)
+   The macro appends &page=N (or ?page=N) to navigate. #}
+{% macro pager(page, pages, total, base_url) %}
+{% set sep = '&' if '?' in base_url else '?' %}
+{% if pages > 1 %}
+<div class="d-flex align-items-center justify-content-between mt-3 no-print" style="font-size:.85rem;">
+  <span class="text-muted">{{ total }} record{{ 's' if total != 1 else '' }}</span>
+  <nav>
+    <ul class="pagination pagination-sm mb-0">
+      <li class="page-item {% if page <= 1 %}disabled{% endif %}">
+        <a class="page-link" href="{{ base_url }}{{ sep }}page={{ page - 1 }}">&laquo;</a>
+      </li>
+      {% set start = [1, page - 2] | max %}
+      {% set end   = [pages, page + 2] | min %}
+      {% if start > 1 %}
+        <li class="page-item"><a class="page-link" href="{{ base_url }}{{ sep }}page=1">1</a></li>
+        {% if start > 2 %}<li class="page-item disabled"><span class="page-link">…</span></li>{% endif %}
+      {% endif %}
+      {% for p in range(start, end + 1) %}
+        <li class="page-item {% if p == page %}active{% endif %}">
+          <a class="page-link" href="{{ base_url }}{{ sep }}page={{ p }}">{{ p }}</a>
+        </li>
+      {% endfor %}
+      {% if end < pages %}
+        {% if end < pages - 1 %}<li class="page-item disabled"><span class="page-link">…</span></li>{% endif %}
+        <li class="page-item"><a class="page-link" href="{{ base_url }}{{ sep }}page={{ pages }}">{{ pages }}</a></li>
+      {% endif %}
+      <li class="page-item {% if page >= pages %}disabled{% endif %}">
+        <a class="page-link" href="{{ base_url }}{{ sep }}page={{ page + 1 }}">&raquo;</a>
+      </li>
+    </ul>
+  </nav>
+</div>
+{% else %}
+<div class="mt-2 no-print" style="font-size:.85rem;">
+  <span class="text-muted">{{ total }} record{{ 's' if total != 1 else '' }}</span>
+</div>
+{% endif %}
+{% endmacro %}

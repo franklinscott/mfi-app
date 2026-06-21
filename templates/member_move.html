@@ -1,0 +1,49 @@
+{% extends 'base.html' %}
+{% block title %}Move Member{% endblock %}
+{% block page_title %}Move Member: {{ m.name }}{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('member_view', id=m.id) }}" class="btn btn-sm btn-outline-secondary">
+  <i class="bi bi-arrow-left me-1"></i>Cancel
+</a>
+{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-md-6">
+    <div class="card shadow-sm">
+      <div class="card-header bg-warning bg-opacity-25 fw-semibold">
+        <i class="bi bi-arrow-left-right me-2 text-warning"></i>Move to Another Group
+      </div>
+      <div class="card-body">
+        <table class="table table-sm table-borderless mb-4">
+          <tr><th style="width:130px">Member</th><td><strong>{{ m.name }}</strong></td></tr>
+          <tr><th>Passbook No</th><td>{{ m.passbook_no }}</td></tr>
+          <tr><th>Current Group</th><td>{{ m.group_name }}</td></tr>
+        </table>
+
+        <form method="post">
+          <div class="mb-3">
+            <label class="form-label fw-semibold">New Group <span class="text-danger">*</span></label>
+            <select name="new_group_id" class="form-select" required>
+              <option value="">— Select destination group —</option>
+              {% for g in groups %}
+              <option value="{{ g.id }}">{{ g.name }} — {{ g.officer_name }}</option>
+              {% endfor %}
+            </select>
+            <div class="form-text text-muted">
+              The member will be assigned the next available passbook number in the destination group.
+            </div>
+          </div>
+          <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-warning">
+              <i class="bi bi-arrow-left-right me-1"></i>Confirm Move
+            </button>
+            <a href="{{ url_for('member_view', id=m.id) }}" class="btn btn-outline-secondary">Cancel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

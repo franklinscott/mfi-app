@@ -1,0 +1,102 @@
+{% extends 'base.html' %}
+{% block title %}Business Entities{% endblock %}
+{% block page_title %}Business Entities{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('entity_new') }}" class="btn btn-sm btn-primary">
+  <i class="bi bi-plus-lg me-1"></i>Add Entity
+</a>
+{% endblock %}
+
+{% block content %}
+
+<!-- Type filter chips -->
+<div class="d-flex flex-wrap gap-2 mb-3">
+  <a href="{{ url_for('entities', q=q) }}"
+     class="btn btn-sm {% if not type_filter %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+    All <span class="badge bg-white text-dark ms-1">{{ data | length if not type_filter else '' }}</span>
+  </a>
+  {% for code, label in entity_types %}
+  {% if counts.get(code, 0) > 0 %}
+  <a href="{{ url_for('entities', type=code, q=q) }}"
+     class="btn btn-sm {% if type_filter == code %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+    <i class="bi {{ entity_icons[code] }} me-1"></i>{{ label }}
+    <span class="badge {% if type_filter == code %}bg-white text-dark{% else %}bg-secondary{% endif %} ms-1">
+      {{ counts.get(code, 0) }}
+    </span>
+  </a>
+  {% endif %}
+  {% endfor %}
+</div>
+
+<!-- Search -->
+<form method="get" class="mb-3 d-flex gap-2 no-print">
+  {% if type_filter %}<input type="hidden" name="type" value="{{ type_filter }}">{% endif %}
+  <input type="search" name="q" class="form-control form-control-sm" style="max-width:260px;"
+         placeholder="Search name, contact, account…" value="{{ q }}">
+  <button class="btn btn-sm btn-outline-primary">Search</button>
+  {% if q %}<a href="{{ url_for('entities', type=type_filter) }}" class="btn btn-sm btn-outline-secondary">Clear</a>{% endif %}
+</form>
+
+{% if not data %}
+<div class="alert alert-info">
+  <i class="bi bi-info-circle me-2"></i>
+  No entities found.
+  <a href="{{ url_for('entity_new') }}">Add the first one.</a>
+</div>
+{% else %}
+
+<div class="row g-3">
+  {% for e in data %}
+  <div class="col-md-6 col-xl-4">
+    <a href="{{ url_for('entity_view', id=e.id) }}" class="text-decoration-none">
+      <div class="card h-100 {% if not e.is_active %}opacity-50{% endif %}"
+           style="border-left:4px solid
+             {% if e.entity_type == 'BANK' or e.entity_type == 'RURAL_BANK' %}#2563eb
+             {% elif e.entity_type == 'MOBILE_MONEY' %}#059669
+             {% elif e.entity_type == 'INSURANCE' %}#7c3aed
+             {% elif e.entity_type == 'REGULATOR' %}#dc2626
+             {% elif e.entity_type == 'AUDITOR' %}#b45309
+             {% elif e.entity_type == 'ASSOCIATION' %}#0891b2
+             {% else %}#6b7280{% endif %};">
+        <div class="card-body py-3">
+          <div class="d-flex align-items-start gap-2">
+            <i class="bi {{ entity_icons.get(e.entity_type, 'bi-grid') }} fs-4 text-muted mt-1"></i>
+            <div class="flex-grow-1 min-w-0">
+              <div class="fw-semibold text-dark text-truncate">{{ e.name }}</div>
+              <div class="small text-muted">
+                {{ dict(entity_types).get(e.entity_type, e.entity_type) }}
+                {% if not e.is_active %}
+                <span class="badge bg-secondary ms-1" style="font-size:.68rem;">Inactive</span>
+                {% endif %}
+              </div>
+              {% if e.account_number %}
+              <div class="small text-muted mt-1">
+                <i class="bi bi-hash me-1"></i>{{ e.account_number }}
+                {% if e.branch %}&nbsp;·&nbsp;{{ e.branch }}{% endif %}
+              </div>
+              {% endif %}
+              {% if e.contact_person %}
+              <div class="small text-muted">
+                <i class="bi bi-person me-1"></i>{{ e.contact_person }}
+                {% if e.phone %}&nbsp;·&nbsp;{{ e.phone }}{% endif %}
+              </div>
+              {% endif %}
+              {% if e.gl_code %}
+              <div class="small mt-1">
+                <span class="badge bg-light text-dark border" style="font-size:.7rem;">
+                  <i class="bi bi-journal-bookmark me-1"></i>{{ e.gl_code }} {{ e.gl_name }}
+                </span>
+              </div>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+      </div>
+    </a>
+  </div>
+  {% endfor %}
+</div>
+
+{% endif %}
+{% endblock %}

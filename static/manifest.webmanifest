@@ -1,0 +1,19 @@
+{
+  "name": "MicroFinance",
+  "short_name": "MFI",
+  "description": "Microfinance field operations, collections, loans, savings, controls, and reports.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f0f2f5",
+  "theme_color": "#1a2236",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/static/img/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

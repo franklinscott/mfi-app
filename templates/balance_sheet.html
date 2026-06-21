@@ -1,0 +1,134 @@
+{% extends 'base.html' %}
+{% block title %}Balance Sheet{% endblock %}
+{% block page_title %}Balance Sheet{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap gap-2 align-items-end mb-3 no-print">
+  <form class="d-flex gap-2 align-items-end" method="get">
+    <div>
+      <label class="form-label small mb-1">As at</label>
+      <input type="date" name="date" class="form-control form-control-sm" value="{{ as_of }}">
+    </div>
+    <button class="btn btn-sm btn-primary">Apply</button>
+  </form>
+  <button class="btn btn-sm btn-outline-secondary ms-auto" onclick="window.print()">
+    <i class="bi bi-printer me-1"></i>Print
+  </button>
+</div>
+
+<div class="row g-3" style="max-width:900px;margin:0 auto;">
+
+  <!-- Assets -->
+  <div class="col-md-6">
+    <div class="card h-100">
+      <div class="card-header bg-primary text-white fw-semibold py-2">
+        <i class="bi bi-wallet2 me-2"></i>ASSETS
+      </div>
+      <div class="card-body p-0">
+        <table class="table table-sm mb-0">
+          <tbody>
+            {% for a in assets %}
+            {% if a.balance != 0 %}
+            <tr>
+              <td class="ps-3 text-muted small">{{ a.code }}</td>
+              <td class="small">{{ a.name }}</td>
+              <td class="text-end small">{{ a.balance | currency }}</td>
+            </tr>
+            {% endif %}
+            {% endfor %}
+          </tbody>
+          <tfoot>
+            <tr class="fw-bold table-primary">
+              <td colspan="2" class="ps-3">Total Assets</td>
+              <td class="text-end">{{ total_assets | currency }}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Liabilities + Equity -->
+  <div class="col-md-6">
+    <div class="card mb-3">
+      <div class="card-header bg-warning text-dark fw-semibold py-2">
+        <i class="bi bi-arrow-left-right me-2"></i>LIABILITIES
+      </div>
+      <div class="card-body p-0">
+        <table class="table table-sm mb-0">
+          <tbody>
+            {% for l in liabilities %}
+            {% if l.balance != 0 %}
+            <tr>
+              <td class="ps-3 text-muted small">{{ l.code }}</td>
+              <td class="small">{{ l.name }}</td>
+              <td class="text-end small">{{ l.balance | currency }}</td>
+            </tr>
+            {% endif %}
+            {% endfor %}
+          </tbody>
+          <tfoot>
+            <tr class="fw-bold table-warning">
+              <td colspan="2" class="ps-3">Total Liabilities</td>
+              <td class="text-end">{{ total_liabilities | currency }}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header bg-success text-white fw-semibold py-2">
+        <i class="bi bi-building me-2"></i>EQUITY
+      </div>
+      <div class="card-body p-0">
+        <table class="table table-sm mb-0">
+          <tbody>
+            {% for e in equity %}
+            {% if e.balance != 0 %}
+            <tr>
+              <td class="ps-3 text-muted small">{{ e.code }}</td>
+              <td class="small">{{ e.name }}</td>
+              <td class="text-end small">{{ e.balance | currency }}</td>
+            </tr>
+            {% endif %}
+            {% endfor %}
+            {% if net_income != 0 %}
+            <tr class="table-info">
+              <td class="ps-3 text-muted small">—</td>
+              <td class="small">Current Year Net Income</td>
+              <td class="text-end small {% if net_income < 0 %}text-danger{% endif %}">{{ net_income | currency }}</td>
+            </tr>
+            {% endif %}
+          </tbody>
+          <tfoot>
+            <tr class="fw-bold table-success">
+              <td colspan="2" class="ps-3">Total Equity</td>
+              <td class="text-end">{{ (total_equity + net_income) | currency }}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+
+    <!-- Check: Assets = Liabilities + Equity -->
+    {% set total_le = total_liabilities + total_equity + net_income %}
+    <div class="mt-2 p-2 rounded text-center small fw-semibold
+      {% if (total_assets - total_le) | abs < 0.02 %}bg-success text-white{% else %}bg-danger text-white{% endif %}">
+      {% if (total_assets - total_le) | abs < 0.02 %}
+        <i class="bi bi-check-circle me-1"></i>Balanced — Assets = Liabilities + Equity ({{ total_assets | currency }})
+      {% else %}
+        <i class="bi bi-exclamation-triangle me-1"></i>
+        Out of balance by {{ (total_assets - total_le) | abs | currency }}
+      {% endif %}
+    </div>
+  </div>
+
+</div>
+
+<p class="text-muted small mt-3" style="max-width:900px;margin:0 auto;">
+  <i class="bi bi-info-circle me-1"></i>
+  As at {{ as_of }}. Current Year Net Income is computed from year-to-date revenue and expense GL movements
+  and is not yet a formal equity line until year-end close.
+</p>
+{% endblock %}

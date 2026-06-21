@@ -1,0 +1,166 @@
+{% extends 'base.html' %}
+{% block title %}Master Roll{% endblock %}
+{% block page_title %}Master Roll{% endblock %}
+
+{% block topbar_actions %}
+{% if grp %}
+<a href="{{ url_for('report_master_roll', group_id=request.args.get('group_id'), date=rdate, fmt='xlsx') }}"
+   class="btn btn-sm btn-outline-success no-print">
+  <i class="bi bi-file-earmark-excel me-1"></i>Excel
+</a>
+<button onclick="window.print()" class="btn btn-sm btn-outline-secondary no-print">
+  <i class="bi bi-printer me-1"></i>Print
+</button>
+{% endif %}
+{% endblock %}
+
+{% block content %}
+<!-- Filter bar -->
+<form method="get" class="row g-2 mb-3 align-items-end no-print">
+  <div class="col-auto">
+    <label class="form-label fw-semibold mb-1">Disbursement Date <span class="text-danger">*</span></label>
+    <input name="date" type="date" class="form-control" value="{{ rdate }}" required>
+  </div>
+  <div class="col-auto">
+    <label class="form-label fw-semibold mb-1">Group <span class="text-muted fw-normal">(optional — leave blank for all)</span></label>
+    <select name="group_id" class="form-select">
+      <option value="">— All Groups —</option>
+      {% for g in groups_list %}
+      <option value="{{ g.id }}" {% if request.args.get('group_id')|int == g.id %}selected{% endif %}>
+        {{ g.name }}
+      </option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-auto">
+    <button class="btn btn-primary"><i class="bi bi-search me-1"></i>View</button>
+  </div>
+</form>
+
+{% if not request.args.get('date') %}
+<div class="alert alert-info">
+  <i class="bi bi-calendar-event me-2"></i>
+  Select a disbursement date above to see who collected loans on that day.
+  Leave group blank to see all groups.
+</div>
+{% elif members_data | length == 0 %}
+<div class="alert alert-warning">
+  <i class="bi bi-exclamation-circle me-2"></i>
+  No loan disbursements found for <strong>{{ rdate | date_fmt }}</strong>
+  {% if grp %} in group <strong>{{ grp.name }}</strong>{% endif %}.
+  Try a different date or group.
+</div>
+{% else %}
+
+<!-- Print header -->
+<div class="d-flex justify-content-between align-items-start mb-3">
+  <div>
+    <h5 class="mb-0 fw-bold">
+      {% if grp %}{{ grp.name }}{% else %}All Groups{% endif %} — Loan Disbursement Master Roll
+    </h5>
+    {% if grp %}
+    <div class="text-muted small">
+      Officer: {{ grp.officer_name }}
+      {% if grp.meeting_place %}&nbsp;·&nbsp;{{ grp.meeting_place }}{% endif %}
+    </div>
+    {% endif %}
+  </div>
+  <div class="text-end">
+    <div class="fw-semibold">Disbursement Date: {{ rdate | date_fmt }}</div>
+    <div class="text-muted small">{{ members_data | length }} disbursement(s)</div>
+  </div>
+</div>
+
+<div class="table-responsive">
+  <table class="table table-sm table-bordered mb-0 align-middle" style="font-size:0.85rem;">
+    <thead class="table-dark">
+      <tr>
+        <th class="text-center" style="width:36px">#</th>
+        <th style="width:52px">Photo</th>
+        <th style="width:58px">P/Book</th>
+        <th>Member Name</th>
+        <th style="width:130px">ID Number</th>
+        <th>Group</th>
+        <th class="text-end" style="width:120px">Amt Disbursed</th>
+        <th style="width:130px">Cheque / Ref #</th>
+        <th class="text-end" style="width:110px">Received</th>
+        <th style="width:130px">Remarks</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in members_data %}
+      <tr>
+        <td class="text-center text-muted">{{ loop.index }}</td>
+        <td class="text-center py-1">
+          {% if r.photo %}
+          <img src="{{ url_for('static', filename='member_photos/' + r.photo) }}"
+               style="width:38px;height:38px;border-radius:4px;object-fit:cover;border:1px solid #dee2e6;"
+               title="{{ r.member_name }}">
+          {% else %}
+          <div style="width:38px;height:38px;border-radius:4px;background:#f0f0f0;border:1px solid #dee2e6;
+                      display:inline-flex;align-items:center;justify-content:center;">
+            <i class="bi bi-person text-muted" style="font-size:.9rem;"></i>
+          </div>
+          {% endif %}
+        </td>
+        <td>{{ r.passbook_no }}</td>
+        <td class="fw-semibold">{{ r.member_name }}</td>
+        <td class="small text-muted">{{ r.national_id or '—' }}</td>
+        <td class="text-muted small">{{ r.group_name }}</td>
+        <td class="text-end">
+          {% if r.loan_id %}
+            {{ r.disbursed_amount | currency }}
+            {% if r.disbursed_date %}
+            <div class="text-muted" style="font-size:.72rem;">{{ r.disbursed_date | date_fmt }}</div>
+            {% endif %}
+          {% else %}
+            <span class="text-muted">—</span>
+          {% endif %}
+        </td>
+        <td>
+          {% if r.cheque_number %}
+          <span class="badge bg-light text-dark border" style="font-size:.78rem;">{{ r.cheque_number }}</span>
+          {% if r.bank_name %}<div class="small text-muted">{{ r.bank_name }}</div>{% endif %}
+          {% elif r.laf_number %}
+          <span class="text-muted small">LAF: {{ r.laf_number }}</span>
+          {% else %}
+          <span class="text-muted">—</span>
+          {% endif %}
+        </td>
+        <td style="background:#fafff8">&nbsp;</td>
+        <td style="background:#fafff8">&nbsp;</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot class="table-light fw-semibold">
+      <tr>
+        <td colspan="5" class="text-end">TOTAL</td>
+        <td></td>
+        <td class="text-end">{{ totals.disbursed | currency }}</td>
+        <td></td>
+        <td style="background:#fafff8">&nbsp;</td>
+        <td style="background:#fafff8">&nbsp;</td>
+      </tr>
+    </tfoot>
+  </table>
+</div>
+
+<!-- Signature lines -->
+<div class="row mt-5 pt-3" id="sigLines" style="display:none;">
+  <div class="col-4 text-center border-top pt-1 small">Officer Signature</div>
+  <div class="col-4 text-center border-top pt-1 small">Supervisor</div>
+  <div class="col-4 text-center border-top pt-1 small">Date</div>
+</div>
+
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  if (window.location.search.includes('group_id=')) {
+    document.getElementById('sigLines') && (document.getElementById('sigLines').style.display = 'flex');
+  }
+});
+</script>
+{% endblock %}

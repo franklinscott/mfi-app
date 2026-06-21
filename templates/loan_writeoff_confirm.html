@@ -1,0 +1,81 @@
+{% extends 'base.html' %}
+{% block title %}Write Off Loan #{{ loan.id }}{% endblock %}
+{% block page_title %}Write Off — Loan #{{ loan.id }}{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-md-7">
+    <div class="card border-danger">
+      <div class="card-header bg-danger text-white fw-semibold py-3">
+        <i class="bi bi-slash-circle me-2"></i>Confirm Loan Write-Off
+      </div>
+      <div class="card-body">
+
+        <div class="alert alert-warning py-2 small">
+          <i class="bi bi-exclamation-triangle-fill me-1"></i>
+          This action posts a permanent GL entry and <strong>cannot be undone</strong>.
+          The loan will be marked as <strong>Written Off</strong> and removed from the active portfolio.
+        </div>
+
+        <table class="table table-sm table-borderless mb-3">
+          <tr><th style="width:160px">Member</th><td>{{ loan.member_name }}</td></tr>
+          <tr><th>Group</th><td>{{ loan.group_name }}</td></tr>
+          <tr><th>Loan #</th><td>{{ loan.id }}</td></tr>
+          <tr><th>Disbursed Amount</th><td>{{ loan.disbursed_amount | currency }}</td></tr>
+          <tr><th>Outstanding Balance</th>
+              <td class="fw-bold text-danger fs-5">{{ outstanding | currency }}</td></tr>
+          <tr><th>Overdue Amount</th><td class="text-danger">{{ loan.overdue_amount | currency }}</td></tr>
+        </table>
+
+        <hr>
+        <p class="fw-semibold mb-2">GL Entries that will be posted:</p>
+        <table class="table table-sm table-bordered mb-4">
+          <thead class="table-dark">
+            <tr><th>Account</th><th class="text-end">Debit</th><th class="text-end">Credit</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>5202 — Bad Debts Written Off</td>
+              <td class="text-end">{{ outstanding | currency }}</td>
+              <td class="text-end text-muted">—</td>
+            </tr>
+            <tr>
+              <td>
+                {{ loan_acct }} —
+                {% if loan.loan_type == 'INDIVIDUAL' %}Individual{% else %}Group{% endif %}
+                Loans Receivable
+              </td>
+              <td class="text-end text-muted">—</td>
+              <td class="text-end">{{ outstanding | currency }}</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <form method="post">
+          <div class="row g-3 mb-3">
+            <div class="col-md-5">
+              <label class="form-label fw-semibold">Write-Off Date <span class="text-danger">*</span></label>
+              <input type="date" name="write_off_date" class="form-control" value="{{ today }}" required>
+            </div>
+            <div class="col-md-7">
+              <label class="form-label fw-semibold">Reason / Notes</label>
+              <input type="text" name="reason" class="form-control"
+                     placeholder="e.g. Member deceased, untraceable debtor…">
+            </div>
+          </div>
+          <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-danger fw-semibold"
+                    onclick="return confirm('Write off {{ outstanding | currency }} for Loan #{{ loan.id }}? This cannot be undone.')">
+              <i class="bi bi-slash-circle me-1"></i>Confirm Write-Off
+            </button>
+            <a href="{{ url_for('loan_detail', id=loan.id) }}" class="btn btn-outline-secondary">
+              Cancel
+            </a>
+          </div>
+        </form>
+
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,134 @@
+{% extends 'base.html' %}
+{% block title %}New Journal Entry{% endblock %}
+{% block page_title %}New Journal Entry{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-body">
+    <form method="post" id="jeForm">
+      <div class="row g-3 mb-4">
+        <div class="col-md-3">
+          <label class="form-label fw-semibold">Entry Date <span class="text-danger">*</span></label>
+          <input name="entry_date" type="date" class="form-control"
+                 value="{{ current_wd.date if current_wd else today }}" required>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label fw-semibold">Reference</label>
+          <input name="reference" type="text" class="form-control">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label fw-semibold">Description</label>
+          <input name="description" type="text" class="form-control">
+        </div>
+      </div>
+
+      <div class="table-responsive mb-3">
+        <table class="table table-bordered" id="lineTable">
+          <thead class="table-light">
+            <tr>
+              <th style="width:35%">Account <span class="text-danger">*</span></th>
+              <th class="text-end">Debit</th>
+              <th class="text-end">Credit</th>
+              <th>Memo</th>
+              <th style="width:40px"></th>
+            </tr>
+          </thead>
+          <tbody id="lines">
+            <tr class="line-row">
+              <td>
+                <select name="account_id[]" class="form-select form-select-sm" required>
+                  <option value="">— Select —</option>
+                  {% for a in accounts %}
+                  <option value="{{ a.id }}">{{ a.code }} — {{ a.name }}</option>
+                  {% endfor %}
+                </select>
+              </td>
+              <td><input name="debit[]" type="number" step="0.01" class="form-control form-control-sm text-end debit" value="0"></td>
+              <td><input name="credit[]" type="number" step="0.01" class="form-control form-control-sm text-end credit" value="0"></td>
+              <td><input name="memo[]" type="text" class="form-control form-control-sm"></td>
+              <td><button type="button" class="btn btn-sm btn-outline-danger remove-line" title="Remove">×</button></td>
+            </tr>
+            <tr class="line-row">
+              <td>
+                <select name="account_id[]" class="form-select form-select-sm" required>
+                  <option value="">— Select —</option>
+                  {% for a in accounts %}
+                  <option value="{{ a.id }}">{{ a.code }} — {{ a.name }}</option>
+                  {% endfor %}
+                </select>
+              </td>
+              <td><input name="debit[]" type="number" step="0.01" class="form-control form-control-sm text-end debit" value="0"></td>
+              <td><input name="credit[]" type="number" step="0.01" class="form-control form-control-sm text-end credit" value="0"></td>
+              <td><input name="memo[]" type="text" class="form-control form-control-sm"></td>
+              <td><button type="button" class="btn btn-sm btn-outline-danger remove-line" title="Remove">×</button></td>
+            </tr>
+          </tbody>
+          <tfoot class="table-light">
+            <tr>
+              <th>Totals</th>
+              <th class="text-end" id="totalDebit">0.00</th>
+              <th class="text-end" id="totalCredit">0.00</th>
+              <th colspan="2"></th>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+
+      <div class="d-flex gap-2">
+        <button type="button" id="addLine" class="btn btn-outline-secondary btn-sm">
+          <i class="bi bi-plus-lg me-1"></i>Add Line
+        </button>
+        <button type="submit" class="btn btn-primary ms-auto">
+          <i class="bi bi-save me-1"></i>Post Entry
+        </button>
+        <a href="{{ url_for('journal_list') }}" class="btn btn-secondary">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% block scripts %}
+<script>
+const accountOptions = `{% for a in accounts %}<option value="{{ a.id }}">{{ a.code }} — {{ a.name }}</option>{% endfor %}`;
+
+function updateTotals() {
+  let d = 0, c = 0;
+  document.querySelectorAll('.debit').forEach(i => d += parseFloat(i.value)||0);
+  document.querySelectorAll('.credit').forEach(i => c += parseFloat(i.value)||0);
+  document.getElementById('totalDebit').textContent = d.toFixed(2);
+  document.getElementById('totalCredit').textContent = c.toFixed(2);
+}
+
+document.addEventListener('input', updateTotals);
+
+document.getElementById('addLine').addEventListener('click', function() {
+  const row = document.createElement('tr');
+  row.className = 'line-row';
+  row.innerHTML = `<td><select name="account_id[]" class="form-select form-select-sm" required><option value="">— Select —</option>${accountOptions}</select></td>
+    <td><input name="debit[]" type="number" step="0.01" class="form-control form-control-sm text-end debit" value="0"></td>
+    <td><input name="credit[]" type="number" step="0.01" class="form-control form-control-sm text-end credit" value="0"></td>
+    <td><input name="memo[]" type="text" class="form-control form-control-sm"></td>
+    <td><button type="button" class="btn btn-sm btn-outline-danger remove-line">×</button></td>`;
+  document.getElementById('lines').appendChild(row);
+});
+
+document.getElementById('lines').addEventListener('click', function(e) {
+  if (e.target.classList.contains('remove-line')) {
+    if (document.querySelectorAll('.line-row').length > 2) {
+      e.target.closest('tr').remove();
+      updateTotals();
+    }
+  }
+});
+
+document.getElementById('jeForm').addEventListener('submit', function(e) {
+  const d = parseFloat(document.getElementById('totalDebit').textContent);
+  const c = parseFloat(document.getElementById('totalCredit').textContent);
+  if (Math.abs(d - c) > 0.01) {
+    e.preventDefault();
+    alert(`Entry is not balanced. Debit: ${d.toFixed(2)}, Credit: ${c.toFixed(2)}`);
+  }
+});
+</script>
+{% endblock %}
+{% endblock %}

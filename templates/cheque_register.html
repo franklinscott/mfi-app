@@ -1,0 +1,70 @@
+{% extends 'base.html' %}
+{% block title %}Cheque Register{% endblock %}
+{% block page_title %}Cheque Register{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+    <span class="fw-semibold"><i class="bi bi-bank me-1 text-primary"></i>Loan Cheques</span>
+    <span class="text-muted small">Track preparation, approval, issue, and cancellation</span>
+  </div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead class="table-light">
+          <tr>
+            <th class="ps-3">Loan</th>
+            <th>Date</th>
+            <th>Member</th>
+            <th>Bank</th>
+            <th>Cheque No</th>
+            <th class="text-end">Amount</th>
+            <th>Status</th>
+            <th>Remarks</th>
+            <th class="pe-3">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in data %}
+          {% set st = r.cheque_status or 'NOT REGISTERED' %}
+          <tr>
+            <td class="ps-3"><a href="{{ url_for('loan_detail', id=r.loan_id) }}" class="text-decoration-none">#{{ r.loan_id }}</a></td>
+            <td>{{ r.disbursed_date | date_fmt }}</td>
+            <td>
+              <div class="fw-semibold">{{ r.member_name }}</div>
+              <div class="text-muted small">PB {{ r.passbook_no }}</div>
+            </td>
+            <td>{{ r.bank_name or 'Not selected' }}</td>
+            <td>{{ r.cheque_number or '-' }}</td>
+            <td class="text-end fw-semibold">{{ r.disbursed_amount | currency }}</td>
+            <td>
+              <span class="badge {% if st in ('ISSUED','APPROVED') %}bg-success{% elif st=='CANCELLED' %}bg-danger{% elif st=='PREPARED' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">
+                {{ st }}
+              </span>
+            </td>
+            <td style="min-width:180px;">
+              <form method="post" class="d-flex gap-2 align-items-center">
+                <input type="hidden" name="loan_id" value="{{ r.loan_id }}">
+                <input name="remarks" class="form-control form-control-sm" value="{{ r.remarks or '' }}" placeholder="Remarks">
+            </td>
+            <td class="pe-3" style="min-width:210px;">
+                <div class="d-flex gap-2">
+                  <select name="status" class="form-select form-select-sm">
+                    {% for opt in ['PREPARED','APPROVED','ISSUED','CANCELLED'] %}
+                    <option value="{{ opt }}" {% if st==opt %}selected{% endif %}>{{ opt.title() }}</option>
+                    {% endfor %}
+                  </select>
+                  <button class="btn btn-sm btn-primary">Save</button>
+                </div>
+              </form>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="9" class="text-center text-muted py-4">No cheque disbursements found.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,6 @@
+name,group_name,admission_date,national_id,passbook_no,father_name,date_of_birth,sex,marital_status,religion,education,profession,phone,address
+CSV Akosua Adjei,CSV Monday Market Group,2025-08-01,CSV-G001,301,Seed Parent,1988-01-15,Female,Married,Christian,JHS,Trader,0245000001,Seed Location
+CSV Efua Owusu,CSV Monday Market Group,2025-08-01,CSV-G002,302,Seed Parent,1990-03-20,Female,Married,Christian,SHS,Trader,0245000002,Seed Location
+CSV Ama Serwaa,CSV Monday Market Group,2025-08-01,CSV-G003,303,Seed Parent,1985-06-10,Female,Single,Muslim,JHS,Food Seller,0245000003,Seed Location
+CSV Esi Appiah,CSV Wednesday Traders Group,2025-08-01,CSV-G004,401,Seed Parent,1987-04-18,Female,Married,Christian,SHS,Trader,0246000001,Seed Location
+CSV Adjoa Darko,CSV Wednesday Traders Group,2025-08-01,CSV-G005,402,Seed Parent,1991-09-05,Female,Single,Christian,JHS,Trader,0246000002,Seed Location

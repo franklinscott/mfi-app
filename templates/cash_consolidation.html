@@ -1,0 +1,178 @@
+{% extends 'base.html' %}
+{% block title %}Cash Consolidation{% endblock %}
+{% block page_title %}Cash Consolidation & Bank Deposit{% endblock %}
+
+{% block content %}
+<div class="card mb-3">
+  <div class="card-body">
+    <form method="get" class="row g-2 align-items-end">
+      <div class="col-sm-4 col-md-3">
+        <label class="form-label fw-semibold">Collection Date</label>
+        <input name="date" type="date" class="form-control" value="{{ rdate }}">
+      </div>
+      <div class="col-auto">
+        <button class="btn btn-primary">Load</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-md-3">
+    <div class="card text-center h-100">
+      <div class="card-body">
+        <div class="text-muted small">Officer Batches</div>
+        <div class="fw-bold fs-4">{{ batches|length }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card text-center h-100">
+      <div class="card-body">
+        <div class="text-muted small">Batch Total</div>
+        <div class="fw-bold fs-4 text-primary">{{ expected_batches|currency }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card text-center h-100">
+      <div class="card-body">
+        <div class="text-muted small">Legacy Direct Entries</div>
+        <div class="fw-bold fs-4 text-warning">{{ legacy_total|currency }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card text-center h-100 border-dark">
+      <div class="card-body">
+        <div class="text-muted small">Expected Cash</div>
+        <div class="fw-bold fs-4">{{ expected_amount|currency }}</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="card">
+      <div class="card-header bg-white fw-semibold py-2">
+        Loan Officer Collection Batches
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm table-hover mb-0">
+          <thead class="table-light">
+            <tr>
+              <th class="ps-3">Batch</th>
+              <th>Officer</th>
+              <th>Group</th>
+              <th class="text-end">Loan</th>
+              <th class="text-end">Security</th>
+              <th class="text-end">Savings</th>
+              <th class="text-end pe-3">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for b in batches %}
+            <tr>
+              <td class="ps-3 fw-semibold">{{ b.batch_no }}</td>
+              <td>{{ b.officer_name }}</td>
+              <td>{{ b.group_name }}</td>
+              <td class="text-end">{{ b.loan_total|currency }}</td>
+              <td class="text-end">{{ b.security_total|currency }}</td>
+              <td class="text-end">{{ b.savings_total|currency }}</td>
+              <td class="text-end pe-3 fw-semibold">{{ b.total_amount|currency }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="7" class="text-center text-muted py-4">No collection batches found for this date.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card mb-3">
+      <div class="card-header bg-white fw-semibold py-2">
+        Count Cash & Deposit to Bank
+      </div>
+      <div class="card-body">
+        <form method="post">
+          <input type="hidden" name="date" value="{{ rdate }}">
+          <div class="mb-2">
+            <label class="form-label fw-semibold">System Expected Cash</label>
+            <input class="form-control bg-light" value="{{ expected_amount|currency }}" readonly>
+          </div>
+          <div class="mb-2">
+            <label class="form-label fw-semibold">Actual Counted Cash</label>
+            <input name="counted_amount" id="countedAmount" type="number" step="0.01" class="form-control"
+                   value="{{ '%.2f'|format(expected_amount) }}" required oninput="syncDeposit()">
+          </div>
+          <div class="mb-2">
+            <label class="form-label fw-semibold">Amount Sent to Bank</label>
+            <input name="deposit_amount" id="depositAmount" type="number" step="0.01" class="form-control"
+                   value="{{ '%.2f'|format(expected_amount) }}" required>
+          </div>
+          <div class="mb-2">
+            <label class="form-label fw-semibold">Bank</label>
+            <select name="bank_entity_id" class="form-select" required>
+              <option value="">Select bank</option>
+              {% for b in banks %}
+              <option value="{{ b.id }}">{{ b.name }}{% if b.account_number %} - {{ b.account_number }}{% endif %}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="mb-2">
+            <label class="form-label fw-semibold">Deposit Slip No.</label>
+            <input name="deposit_slip_no" class="form-control" placeholder="Bank deposit slip/reference">
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Notes / Variance Explanation</label>
+            <textarea name="notes" class="form-control" rows="2"></textarea>
+          </div>
+          <button class="btn btn-success w-100">
+            <i class="bi bi-bank me-1"></i>Post Bank Deposit
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header bg-white fw-semibold py-2">Deposits Posted Today</div>
+      <div class="card-body p-0">
+        <table class="table table-sm mb-0">
+          <tbody>
+            {% for d in deposits %}
+            <tr>
+              <td class="ps-3">
+                <div class="fw-semibold">{{ d.consolidation_no }}</div>
+                <div class="text-muted small">{{ d.bank_name or '-' }} {{ d.deposit_slip_no or '' }}</div>
+              </td>
+              <td class="text-end">
+                <div>{{ d.deposit_amount|currency }}</div>
+                <div class="small {% if d.variance_amount != 0 %}text-danger{% else %}text-success{% endif %}">
+                  Var: {{ d.variance_amount|currency }}
+                </div>
+              </td>
+              <td class="pe-3"><span class="badge {% if d.status=='VARIANCE' %}bg-warning text-dark{% else %}bg-success{% endif %}">{{ d.status }}</span></td>
+            </tr>
+            {% else %}
+            <tr><td class="text-center text-muted py-3">No deposit posted yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function syncDeposit() {
+  const counted = document.getElementById('countedAmount');
+  const deposit = document.getElementById('depositAmount');
+  if (document.activeElement === counted) deposit.value = counted.value;
+}
+</script>
+{% endblock %}

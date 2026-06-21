@@ -1,0 +1,75 @@
+{% extends 'base.html' %}
+{% block title %}{{ 'Edit' if p else 'New' }} Program{% endblock %}
+{% block page_title %}{{ 'Edit' if p else 'New' }} Program{% endblock %}
+
+{% block content %}
+<div class="row">
+  <div class="col-md-5">
+    <div class="card">
+      <div class="card-body">
+        <form method="post">
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Program Name <span class="text-danger">*</span></label>
+            <input name="name" type="text" class="form-control" value="{{ p.name if p else '' }}" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Short Name <span class="text-danger">*</span></label>
+            <input name="short_name" type="text" class="form-control" value="{{ p.short_name if p else '' }}" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Type</label>
+            <select name="type" class="form-select">
+              {% for t in ['LOAN','SAVINGS','SECURITY'] %}
+              <option {% if p and p.type==t %}selected{% endif %}>{{ t }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Interest Rate (%)</label>
+            <input name="interest_rate" type="number" step="0.01" class="form-control"
+                   value="{{ p.interest_rate if p else '0' }}">
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Duration (Weeks)</label>
+            <input name="duration_weeks" type="number" class="form-control"
+                   value="{{ p.duration_weeks if p else '46' }}">
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Default Insurance Rate (%)</label>
+            <input name="insurance_rate" type="number" step="0.01" min="0" class="form-control"
+                   value="{{ p.insurance_rate if p else '1' }}">
+            <small class="text-muted">Auto-filled on loan form; admin can override.</small>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Service Charge (%)</label>
+            <input name="service_charge_pct" type="number" step="0.01" min="0" class="form-control"
+                   value="{{ p.service_charge_pct if p else '0' }}">
+            <small class="text-muted">Auto-calculates service charge on new loans (loan amount × pct).</small>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Max Loan Amount (Cycle 1)</label>
+            <input name="max_loan_amount" type="number" step="0.01" min="0" class="form-control"
+                   value="{{ p.max_loan_amount if p and p.max_loan_amount else '' }}"
+                   placeholder="No limit">
+          </div>
+          {% if p %}
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Status</label>
+            <select name="is_active" class="form-select">
+              <option value="1" {% if p.is_active %}selected{% endif %}>Active</option>
+              <option value="0" {% if not p.is_active %}selected{% endif %}>Inactive</option>
+            </select>
+          </div>
+          {% endif %}
+          <div class="d-flex gap-2 mt-4">
+            <button type="submit" class="btn btn-primary">
+              <i class="bi bi-save me-1"></i>Save
+            </button>
+            <a href="{{ url_for('programs') }}" class="btn btn-secondary">Cancel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

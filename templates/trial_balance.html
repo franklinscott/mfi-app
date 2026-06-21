@@ -1,0 +1,54 @@
+{% extends 'base.html' %}
+{% block title %}Trial Balance{% endblock %}
+{% block page_title %}Trial Balance{% endblock %}
+
+{% block topbar_actions %}
+<button onclick="window.print()" class="btn btn-sm btn-outline-secondary no-print">
+  <i class="bi bi-printer me-1"></i>Print
+</button>
+{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-header bg-white d-flex justify-content-between align-items-center py-3 no-print">
+    <span class="fw-semibold">As at {{ as_of | date_fmt }}</span>
+    <form class="d-flex gap-2" method="get">
+      <input name="date" type="date" class="form-control form-control-sm" value="{{ as_of }}">
+      <button class="btn btn-sm btn-outline-primary">Filter</button>
+    </form>
+  </div>
+  <div class="card-body p-0">
+    <table class="table mb-0">
+      <thead class="table-light">
+        <tr>
+          <th class="ps-3">Code</th>
+          <th>Account Name</th>
+          <th>Type</th>
+          <th class="text-end">Debit</th>
+          <th class="text-end pe-3">Credit</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in data %}
+        <tr>
+          <td class="ps-3"><code>{{ row.code }}</code></td>
+          <td>{{ row.name }}</td>
+          <td><span class="badge bg-light text-dark border">{{ row.type }}</span></td>
+          <td class="text-end">{{ row.total_debit | currency }}</td>
+          <td class="text-end pe-3">{{ row.total_credit | currency }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center text-muted py-3">No journal transactions found.</td></tr>
+        {% endfor %}
+      </tbody>
+      <tfoot class="table-light fw-bold">
+        <tr>
+          <td class="ps-3" colspan="3">TOTAL</td>
+          <td class="text-end">{{ total_dr | currency }}</td>
+          <td class="text-end pe-3">{{ total_cr | currency }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+{% endblock %}

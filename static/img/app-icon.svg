@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="MicroFinance">
+  <rect width="512" height="512" rx="112" fill="#1a2236"/>
+  <path d="M128 344h256v40H128z" fill="#4f8ef7"/>
+  <path d="M152 184h208c20 0 36 16 36 36v92c0 20-16 36-36 36H152c-20 0-36-16-36-36v-92c0-20 16-36 36-36z" fill="#ffffff"/>
+  <path d="M160 224h192v28H160zm0 58h128v28H160z" fill="#1a2236"/>
+  <circle cx="360" cy="282" r="38" fill="#22c55e"/>
+  <path d="M256 96 120 164h272z" fill="#4f8ef7"/>
+</svg>

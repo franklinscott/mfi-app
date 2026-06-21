@@ -1,0 +1,78 @@
+{% extends 'base.html' %}
+{% block title %}Day Close Checklist{% endblock %}
+{% block page_title %}Day Close Checklist{% endblock %}
+
+{% block content %}
+<div class="card mb-3">
+  <div class="card-body">
+    <form method="get" class="row g-2 align-items-end">
+      <div class="col-md-4">
+        <label class="form-label fw-semibold">Date</label>
+        <input name="date" type="date" value="{{ rdate }}" class="form-control">
+      </div>
+      <div class="col-md-3">
+        <button class="btn btn-primary w-100">Check</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-md-3"><div class="card"><div class="card-body"><div class="text-muted small">Loan Collections</div><div class="h5">{{ loan_cash | currency }}</div></div></div></div>
+  <div class="col-md-3"><div class="card"><div class="card-body"><div class="text-muted small">Savings Deposits</div><div class="h5">{{ sav_deposits | currency }}</div></div></div></div>
+  <div class="col-md-3"><div class="card"><div class="card-body"><div class="text-muted small">Group Fund</div><div class="h5">{{ gf | currency }}</div></div></div></div>
+  <div class="col-md-3"><div class="card"><div class="card-body"><div class="text-muted small">Expected Cash</div><div class="h5">{{ expected_cash | currency }}</div></div></div></div>
+</div>
+
+<div class="card">
+  <div class="card-header bg-white fw-semibold py-3">Controls Before Closing Day</div>
+  <div class="card-body p-0">
+    <table class="table table-hover align-middle mb-0">
+      <thead class="table-light">
+        <tr><th class="ps-3">Control</th><th>Result</th><th class="pe-3">Action</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="ps-3">Overdue comments completed</td>
+          <td>
+            {% if pending_overdue == 0 %}
+            <span class="badge bg-success">OK</span>
+            {% else %}
+            <span class="badge bg-danger">{{ pending_overdue }} pending</span>
+            {% endif %}
+          </td>
+          <td class="pe-3"><a href="{{ url_for('overdue_report') }}" class="btn btn-sm btn-outline-primary">Open Overdue</a></td>
+        </tr>
+        <tr>
+          <td class="ps-3">Cash disbursements deducted from till</td>
+          <td><span class="badge bg-info">{{ cash_disb | currency }}</span></td>
+          <td class="pe-3">Verify against cash book.</td>
+        </tr>
+        <tr>
+          <td class="ps-3">Loan officer collections counted and banked</td>
+          <td>
+            {% if cashup %}
+              <span class="badge {% if cashup.status=='VARIANCE' %}bg-warning text-dark{% else %}bg-success{% endif %}">
+                {{ cashup.status }} - {{ cashup.deposit_amount | currency }}
+              </span>
+            {% else %}
+              <span class="badge bg-danger">Not posted</span>
+            {% endif %}
+          </td>
+          <td class="pe-3"><a href="{{ url_for('cash_consolidation', date=rdate) }}" class="btn btn-sm btn-outline-primary">Open Cashup</a></td>
+        </tr>
+        <tr>
+          <td class="ps-3">Cheque disbursements separated from cash</td>
+          <td><span class="badge bg-secondary">{{ cheque_disb | currency }}</span></td>
+          <td class="pe-3"><a href="{{ url_for('cheque_register') }}" class="btn btn-sm btn-outline-primary">Open Cheques</a></td>
+        </tr>
+        <tr>
+          <td class="ps-3">Savings withdrawals deducted</td>
+          <td><span class="badge bg-warning text-dark">{{ sav_withdrawals | currency }}</span></td>
+          <td class="pe-3">Match signed withdrawal vouchers.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

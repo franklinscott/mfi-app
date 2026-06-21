@@ -1,0 +1,390 @@
+{% extends 'base.html' %}
+{% block title %}Loan #{{ loan.id }}{% endblock %}
+{% block page_title %}Loan #{{ loan.id }} — {{ loan.member_name }}{% endblock %}
+
+{% block topbar_actions %}
+{% if loan.status == 1 %}
+<button class="btn btn-sm btn-success" data-bs-toggle="modal" data-bs-target="#repayModal">
+  <i class="bi bi-cash-coin me-1"></i>Record Repayment
+</button>
+{% if session.role in ('admin','manager') %}
+<button class="btn btn-sm btn-outline-info" data-bs-toggle="modal" data-bs-target="#adjustModal">
+  <i class="bi bi-bank me-1"></i>Adjust Loan
+</button>
+<a href="{{ url_for('loan_reschedule', id=loan.id) }}" class="btn btn-sm btn-outline-warning">
+  <i class="bi bi-calendar2-range me-1"></i>Reschedule
+</a>
+{% endif %}
+{% if session.role == 'admin' %}
+<button class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#forecloseModal">
+  <i class="bi bi-x-circle me-1"></i>Foreclose
+</button>
+{% if loan.outstanding > 0 %}
+<a href="{{ url_for('loan_writeoff', id=loan.id) }}" class="btn btn-sm btn-danger"
+   title="Write off outstanding balance to Bad Debts (GL 5202)">
+  <i class="bi bi-slash-circle me-1"></i>Write Off
+</a>
+{% endif %}
+{% endif %}
+{% endif %}
+<a href="{{ url_for('loan_print_schedule', id=loan.id) }}" target="_blank"
+   class="btn btn-sm btn-outline-secondary no-print">
+  <i class="bi bi-card-list me-1"></i>Print Card
+</a>
+<button onclick="window.print()" class="btn btn-sm btn-outline-secondary no-print">
+  <i class="bi bi-printer me-1"></i>Print
+</button>
+<a href="{{ url_for('loans') }}" class="btn btn-sm btn-outline-secondary no-print">Back</a>
+{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-4">
+  <div class="col-md-5">
+    <div class="card">
+      <div class="card-header bg-white fw-semibold py-3">Loan Summary</div>
+      <div class="card-body">
+        <table class="table table-sm table-borderless mb-0">
+          <tr><th style="width:140px">Member</th><td>
+            <a href="{{ url_for('member_view', id=loan.member_id) }}">{{ loan.member_name }}</a>
+          </td></tr>
+          <tr><th>Group</th><td>{{ loan.group_name }}</td></tr>
+          <tr><th>Program</th><td>{{ loan.program_name }}</td></tr>
+          <tr><th>Cycle</th><td>{{ loan.cycle }}</td></tr>
+          <tr><th>Disbursed Date</th><td>{{ loan.disbursed_date | date_fmt }}</td></tr>
+          <tr><th>Disbursed By</th><td>{{ loan.disbursement_method or 'CHEQUE' }}</td></tr>
+          {% if loan.bank_name %}
+          <tr><th>Issuing Bank</th><td>{{ loan.bank_name }}{% if loan.bank_account_number %} - {{ loan.bank_account_number }}{% endif %}</td></tr>
+          {% endif %}
+          {% if loan.cheque_number %}
+          <tr><th>Cheque #</th><td>{{ loan.cheque_number }}</td></tr>
+          {% endif %}
+          <tr><th>Loan Amount</th><td class="fw-semibold">{{ loan.disbursed_amount | currency }}</td></tr>
+          <tr><th>Service Charge</th><td>{{ loan.service_charge | currency }}</td></tr>
+          <tr><th>Interest Rate</th><td>{{ loan.interest_rate }}%</td></tr>
+          <tr><th>Installments</th><td>{{ loan.total_installments }}</td></tr>
+          <tr><th>Installment Amt</th><td>{{ loan.installment_amount | currency }}</td></tr>
+          <tr><th>Outstanding</th><td class="fw-semibold text-primary">{{ loan.outstanding | currency }}</td></tr>
+          <tr><th>Overdue</th><td class="fw-semibold {% if loan.overdue_amount > 0 %}text-danger{% endif %}">
+            {{ loan.overdue_amount | currency }}
+          </td></tr>
+          <tr><th>Status</th><td>
+            <span class="badge {% if loan.status==1 %}bg-success{% elif loan.status==2 %}bg-secondary{% else %}bg-danger{% endif %}">
+              {{ {1:'Active',2:'Closed',3:'Written Off'}.get(loan.status,'?') }}
+            </span>
+          </td></tr>
+          <tr><th>Security Deposit</th><td>
+            <span class="text-muted small">Target {{ sec_pct_label }} = </span>
+            <strong>{{ sec_required | currency }}</strong>
+            &nbsp;
+            {% if sec_balance >= sec_required %}
+            <span class="badge bg-success">Target met</span>
+            {% else %}
+            <span class="badge bg-warning text-dark">{{ (sec_required - sec_balance) | currency }} remaining</span>
+            {% endif %}
+          </td></tr>
+          <tr><th>Security Bal.</th><td class="{% if sec_balance > 0 %}text-success fw-semibold{% else %}text-muted{% endif %}">
+            {{ sec_balance | currency }}
+          </td></tr>
+          {% if loan.purpose %}<tr><th>Purpose</th><td>{{ loan.purpose }}</td></tr>{% endif %}
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Repayment Schedule -->
+<div class="card mb-3">
+  <div class="card-header bg-white fw-semibold py-3">Repayment Schedule</div>
+  <div class="card-body p-0">
+    <table class="table table-hover mb-0">
+      <thead class="table-light">
+        <tr>
+          <th class="ps-3">#</th>
+          <th>Due Date</th>
+          <th class="text-end">Installment</th>
+          <th class="text-end">Paid</th>
+          <th class="text-end">Balance</th>
+          <th>Paid Date</th>
+          <th>Comments</th>
+          <th class="pe-3">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in schedule %}
+        <tr class="{% if s.status==1 %}table-success{% elif s.status==2 %}table-warning{% endif %}">
+          <td class="ps-3">{{ s.installment_no }}</td>
+          <td>{{ s.due_date | date_fmt }}</td>
+          <td class="text-end">{{ s.installment_amount | currency }}</td>
+          <td class="text-end">{{ s.paid_amount | currency }}</td>
+          <td class="text-end {% if (s.installment_amount - s.paid_amount) > 0 %}text-danger{% endif %}">
+            {{ (s.installment_amount - s.paid_amount) | currency }}
+          </td>
+          <td>{{ s.paid_date | date_fmt if s.paid_date else '—' }}</td>
+          <td>{{ s.comments or '—' }}</td>
+          <td class="pe-3">
+            <span class="badge {% if s.status==1 %}bg-success{% elif s.status==2 %}bg-warning text-dark{% else %}bg-light text-dark border{% endif %}">
+              {{ {0:'Pending',1:'Paid',2:'Partial'}.get(s.status,'?') }}
+            </span>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Transaction History -->
+<div class="card">
+  <div class="card-header bg-white fw-semibold py-3">Transaction History</div>
+  <div class="card-body p-0">
+    <table class="table table-hover mb-0">
+      <thead class="table-light">
+        <tr>
+          <th class="ps-3">Date</th>
+          <th class="text-end">Debit</th>
+          <th class="text-end">Credit</th>
+          <th>Description</th>
+          <th class="pe-3">By</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for t in transactions %}
+        <tr>
+          <td class="ps-3">{{ t.trans_date | date_fmt }}</td>
+          <td class="text-end">{{ t.debit | currency if t.debit else '—' }}</td>
+          <td class="text-end">{{ t.credit | currency if t.credit else '—' }}</td>
+          <td>{{ t.description }}</td>
+          <td class="pe-3">{{ t.created_by }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center text-muted py-3">No transactions</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Adjust Loan Modal -->
+{% if loan.status == 1 and session.role in ('admin','manager') %}
+<div class="modal fade" id="adjustModal" tabindex="-1">
+  <div class="modal-dialog">
+    <form method="post" action="{{ url_for('loan_adjust', id=loan.id) }}">
+      <div class="modal-content">
+        <div class="modal-header bg-info text-white">
+          <h6 class="modal-title fw-semibold">
+            <i class="bi bi-bank me-1"></i>Adjust Loan #{{ loan.id }} via Savings Offset
+          </h6>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <div class="alert alert-info py-2 small mb-3">
+            Apply savings or security deposit balance to reduce the outstanding loan balance.
+            This debits the savings account and credits the loan.
+          </div>
+
+          <div class="row g-2 mb-3">
+            <div class="col-4">
+              <div class="border rounded p-2 text-center">
+                <div class="text-muted small">Outstanding</div>
+                <div class="fw-bold text-primary">{{ loan.outstanding | currency }}</div>
+              </div>
+            </div>
+            <div class="col-4">
+              <div class="border rounded p-2 text-center">
+                <div class="text-muted small">Savings Bal.</div>
+                <div class="fw-bold text-success">{{ sav_balance | currency }}</div>
+              </div>
+            </div>
+            <div class="col-4">
+              <div class="border rounded p-2 text-center">
+                <div class="text-muted small">Security Bal.</div>
+                <div class="fw-bold text-success">{{ sec_balance | currency }}</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Debit from</label>
+            <select name="adj_source" id="adjSource" class="form-select"
+                    onchange="setAdjMax()">
+              <option value="savings"  {% if sav_balance <= 0 %}disabled{% endif %}>
+                Savings account ({{ sav_balance | currency }} available)
+              </option>
+              <option value="security" {% if sec_balance <= 0 %}disabled{% endif %}>
+                Security deposit ({{ sec_balance | currency }} available)
+              </option>
+            </select>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Amount to Apply <span class="text-danger">*</span></label>
+            <input name="adj_amount" id="adjAmount" type="number" step="0.01" min="0.01"
+                   class="form-control" required
+                   max="{{ [sav_balance, loan_outstanding] | min | round(2) }}">
+            <small id="adjHint" class="text-muted">Max: {{ [sav_balance, loan_outstanding] | min | currency }}</small>
+          </div>
+
+          <div class="mb-2">
+            <label class="form-label fw-semibold">Adjustment Date</label>
+            <input name="adj_date" type="date" class="form-control"
+                   value="{{ current_wd.date if current_wd else today }}">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-info text-white"
+                  onclick="return confirm('Apply this savings offset to the loan? This cannot be undone.')">
+            <i class="bi bi-check-lg me-1"></i>Apply Adjustment
+          </button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+<!-- Foreclosure Modal -->
+{% if loan.status == 1 and session.role == 'admin' %}
+<div class="modal fade" id="forecloseModal" tabindex="-1">
+  <div class="modal-dialog">
+    <form method="post" action="{{ url_for('loan_foreclose', id=loan.id) }}">
+      <div class="modal-content">
+        <div class="modal-header bg-danger text-white">
+          <h6 class="modal-title fw-semibold">
+            <i class="bi bi-x-circle me-1"></i>Foreclose Loan #{{ loan.id }}
+          </h6>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <div class="alert alert-warning py-2 small mb-3">
+            This will mark all remaining installments as paid and close the loan immediately.
+          </div>
+
+          <div class="row g-2 mb-3">
+            <div class="col-6">
+              <div class="border rounded p-2 text-center">
+                <div class="text-muted small">Outstanding Balance</div>
+                <div class="fw-bold text-primary fs-5">{{ loan.outstanding | currency }}</div>
+              </div>
+            </div>
+            <div class="col-6">
+              <div class="border rounded p-2 text-center">
+                <div class="text-muted small">Security Deposit Balance</div>
+                <div class="fw-bold text-success fs-5">{{ sec_balance | currency }}</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Settlement Date</label>
+            <input name="fdate" type="date" class="form-control"
+                   value="{{ current_wd.date if current_wd else today }}">
+          </div>
+
+          {% if sec_balance > 0 %}
+          <div class="form-check mb-3 border rounded p-3 bg-light">
+            <input class="form-check-input" type="checkbox" name="use_security"
+                   id="useSecCheck" value="1"
+                   onchange="updateCashField()"
+                   {% if sec_balance >= loan.outstanding %}checked{% endif %}>
+            <label class="form-check-label fw-semibold" for="useSecCheck">
+              Apply security deposit balance ({{ sec_balance | currency }}) to offset loan
+            </label>
+            <div class="text-muted small mt-1">
+              {% if sec_balance >= loan_outstanding %}
+              Security deposit fully covers the outstanding balance — no cash required.
+              {% else %}
+              Covers {{ sec_balance | currency }}; remaining {{ (loan_outstanding - sec_balance) | currency }} needs cash.
+              {% endif %}
+            </div>
+          </div>
+          {% endif %}
+
+          <div class="mb-2">
+            <label class="form-label fw-semibold">Additional Cash Payment</label>
+            <input name="cash_amt" id="cashAmt" type="number" step="0.01" min="0"
+                   class="form-control"
+                   value="{{ [0, loan_outstanding - sec_balance] | max | round(2) }}">
+            <small class="text-muted">Enter 0 if fully covered by security.</small>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-danger"
+                  onclick="return confirm('Foreclose this loan? This cannot be undone.')">
+            <i class="bi bi-x-circle me-1"></i>Confirm Foreclose
+          </button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+<!-- Repayment Modal -->
+{% if loan.status == 1 %}
+<div class="modal fade" id="repayModal" tabindex="-1">
+  <div class="modal-dialog">
+    <form method="post" action="{{ url_for('loan_repay', id=loan.id) }}">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h6 class="modal-title fw-semibold">Record Repayment — Loan #{{ loan.id }}</h6>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Payment Date</label>
+            <input name="repay_date" type="date" class="form-control"
+                   value="{{ current_wd.date if current_wd else today }}">
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Amount <span class="text-danger">*</span></label>
+            <input name="amount" type="number" step="0.01" class="form-control"
+                   placeholder="e.g. {{ loan.installment_amount | currency }}" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Description</label>
+            <input name="description" type="text" class="form-control" value="Loan repayment">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-success">Save Payment</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+{% block scripts %}
+<script>
+const outstanding = {{ loan.outstanding | float }};
+const secBalance  = {{ sec_balance | float }};
+const savBalance  = {{ sav_balance | float }};
+
+function updateCashField() {
+  const useSec = document.getElementById('useSecCheck');
+  const cash   = document.getElementById('cashAmt');
+  if (!useSec || !cash) return;
+  if (useSec.checked) {
+    const remainder = Math.max(0, outstanding - secBalance);
+    cash.value = remainder.toFixed(2);
+  } else {
+    cash.value = outstanding.toFixed(2);
+  }
+}
+
+function setAdjMax() {
+  const src  = document.getElementById('adjSource')?.value;
+  const amt  = document.getElementById('adjAmount');
+  const hint = document.getElementById('adjHint');
+  if (!amt) return;
+  const avail = src === 'security' ? secBalance : savBalance;
+  const maxAmt = Math.min(avail, outstanding);
+  amt.max = maxAmt.toFixed(2);
+  if (hint) hint.textContent = 'Max: ' + maxAmt.toLocaleString('en', {minimumFractionDigits:2, maximumFractionDigits:2});
+}
+</script>
+{% endblock %}
+{% endblock %}

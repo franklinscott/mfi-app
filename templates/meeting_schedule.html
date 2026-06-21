@@ -1,0 +1,107 @@
+{% extends 'base.html' %}
+{% block title %}Meeting Schedule{% endblock %}
+{% block page_title %}Weekly Meeting Schedule{% endblock %}
+
+{% block head %}
+<style>
+  .day-col { min-width: 0; }
+  .day-header {
+    font-size: .72rem; font-weight: 700; letter-spacing: 1px;
+    text-transform: uppercase; padding: .5rem .8rem;
+    border-radius: 8px 8px 0 0;
+  }
+  .day-today .day-header { background: #2563eb; color: #fff; }
+  .day-other .day-header { background: #f1f5f9; color: #475569; }
+  .group-card {
+    border: 1px solid #e2e8f0; border-radius: 8px;
+    margin-bottom: .5rem; overflow: hidden;
+  }
+  .group-card:last-child { margin-bottom: 0; }
+  .group-card .gc-name {
+    font-weight: 600; font-size: .88rem; line-height: 1.3;
+  }
+  .group-card .gc-meta { font-size: .75rem; color: #64748b; }
+  .progress { height: 5px; border-radius: 3px; }
+  .no-meetings { color: #94a3b8; font-size: .8rem; text-align: center; padding: 1rem .5rem; }
+</style>
+{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('collection') }}" class="btn btn-sm btn-primary">
+  <i class="bi bi-table me-1"></i>Open Collection
+</a>
+{% endblock %}
+
+{% block content %}
+{% set day_names = {1:'Monday', 2:'Tuesday', 3:'Wednesday', 4:'Thursday', 5:'Friday'} %}
+
+{% if wd %}
+<div class="alert alert-success d-flex gap-3 align-items-center py-2 mb-3">
+  <i class="bi bi-calendar-check"></i>
+  <span>Working day open: <strong>{{ wd.date | date_fmt }}</strong> — today's groups are highlighted in blue.</span>
+</div>
+{% else %}
+<div class="alert alert-secondary py-2 mb-3">
+  <i class="bi bi-calendar-x me-1"></i>No working day open — collection status not available.
+</div>
+{% endif %}
+
+<div class="row g-3">
+  {% for day in range(1, 6) %}
+  {% set groups = by_day[day] %}
+  <div class="col day-col {% if day == today_wkday %}day-today{% else %}day-other{% endif %}">
+    <div class="day-header d-flex justify-content-between align-items-center">
+      <span>{{ day_names[day] }}</span>
+      <span class="badge {% if day == today_wkday %}bg-white text-primary{% else %}bg-secondary{% endif %}">
+        {{ groups | length }}
+      </span>
+    </div>
+    <div class="pt-2">
+    {% if groups %}
+      {% for g in groups %}
+      <div class="group-card bg-white p-2">
+        <div class="gc-name">{{ g.name }}</div>
+        <div class="gc-meta mb-1">
+          <i class="bi bi-person-badge me-1"></i>{{ g.officer_name }}<br>
+          <i class="bi bi-people me-1"></i>{{ g.member_count }} members &nbsp;
+          <i class="bi bi-cash-stack me-1"></i>{{ g.active_loans }} loans
+          {% if g.meeting_place %}
+          <br><i class="bi bi-geo-alt me-1"></i>{{ g.meeting_place }}
+          {% endif %}
+        </div>
+        {% if wd and day == today_wkday %}
+          {% if g.expected_today > 0 or g.collected_today > 0 %}
+          <div class="d-flex justify-content-between gc-meta mb-1">
+            <span>{{ g.collected_today | currency }} / {{ g.expected_today | currency }}</span>
+            <span class="{% if g.pct >= 100 %}text-success{% elif g.pct > 0 %}text-warning{% else %}text-danger{% endif %} fw-semibold">
+              {{ g.pct }}%
+            </span>
+          </div>
+          <div class="progress mb-2">
+            <div class="progress-bar {% if g.pct >= 100 %}bg-success{% elif g.pct > 0 %}bg-warning{% else %}bg-danger{% endif %}"
+                 style="width:{{ g.pct }}%"></div>
+          </div>
+          {% endif %}
+          {% if g.collected_today > 0 and g.pct >= 99 %}
+          <span class="badge bg-success w-100 mb-1"><i class="bi bi-check-circle me-1"></i>Done</span>
+          {% elif g.collected_today > 0 %}
+          <span class="badge bg-warning text-dark w-100 mb-1"><i class="bi bi-clock me-1"></i>In Progress</span>
+          {% else %}
+          <span class="badge bg-secondary w-100 mb-1"><i class="bi bi-hourglass me-1"></i>Pending</span>
+          {% endif %}
+        {% endif %}
+        <a href="{{ url_for('collection', group_id=g.id) }}"
+           class="btn btn-sm {% if day == today_wkday %}btn-primary{% else %}btn-outline-secondary{% endif %} w-100"
+           style="font-size:.75rem; padding:.2rem .5rem;">
+          <i class="bi bi-table me-1"></i>Open Sheet
+        </a>
+      </div>
+      {% endfor %}
+    {% else %}
+      <div class="no-meetings"><i class="bi bi-dash-circle me-1"></i>No groups</div>
+    {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

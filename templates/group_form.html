@@ -1,0 +1,76 @@
+{% extends 'base.html' %}
+{% block title %}{{ 'Edit' if g else 'New' }} Group{% endblock %}
+{% block page_title %}{{ 'Edit' if g else 'New' }} Group{% endblock %}
+
+{% block content %}
+<div class="row">
+  <div class="col-md-6">
+    <div class="card">
+      <div class="card-body">
+        <form method="post">
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Group Name <span class="text-danger">*</span></label>
+            <input name="name" type="text" class="form-control" value="{{ g.name if g else '' }}" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Program Officer <span class="text-danger">*</span></label>
+            <select name="program_officer_id" class="form-select" required>
+              <option value="">— Select —</option>
+              {% for o in officers %}
+              <option value="{{ o.id }}" {% if g and g.program_officer_id==o.id %}selected{% endif %}>
+                {{ o.name }} ({{ o.code }})
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Meeting Day <span class="text-danger">*</span></label>
+            <select name="meeting_day" class="form-select" required>
+              {% for v, lbl in [(1,'Monday'),(2,'Tuesday'),(3,'Wednesday'),(4,'Thursday'),(5,'Friday')] %}
+              <option value="{{ v }}" {% if g and g.meeting_day==v %}selected{% endif %}>{{ lbl }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Meeting Time</label>
+            <input name="meeting_time" type="time" class="form-control" value="{{ g.meeting_time if g else '' }}">
+            <div class="form-text">Optional. Use it as a field visit guide, not a strict system block.</div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Meeting Location</label>
+            <input name="meeting_place" type="text" class="form-control"
+                   value="{{ g.meeting_place if g else '' }}"
+                   placeholder="e.g. Market shed, church hall, community center">
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Minimum Members for Group Loan</label>
+            <input name="min_members" type="number" min="10" class="form-control"
+                   value="{{ g.min_members if g and g.min_members else 10 }}">
+            <div class="form-text">Group loans are blocked until the group has at least this number of active members.</div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Formation Date <span class="text-danger">*</span></label>
+            <input name="formation_date" type="date" class="form-control"
+                   value="{{ g.formation_date if g else today }}" required>
+          </div>
+          {% if g %}
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Status</label>
+            <select name="status" class="form-select">
+              <option value="1" {% if g.status==1 %}selected{% endif %}>Active</option>
+              <option value="0" {% if g.status==0 %}selected{% endif %}>Inactive</option>
+            </select>
+          </div>
+          {% endif %}
+          <div class="d-flex gap-2 mt-4">
+            <button type="submit" class="btn btn-primary">
+              <i class="bi bi-save me-1"></i>Save
+            </button>
+            <a href="{{ url_for('groups') }}" class="btn btn-secondary">Cancel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
