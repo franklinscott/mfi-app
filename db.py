@@ -4,6 +4,7 @@ Database connection and helper functions with proper error handling.
 import pyodbc
 import logging
 import time
+import re
 from contextlib import contextmanager
 from config import Config
 
@@ -13,6 +14,41 @@ logger = logging.getLogger(__name__)
 class DatabaseError(Exception):
     """Custom exception for database operations."""
     pass
+
+
+TENANT_TABLES = {
+    'users', 'company_settings', 'program_officers', 'groups', 'members', 'programs',
+    'loan_accounts', 'loan_schedule', 'loan_transactions', 'savings_accounts',
+    'savings_transactions', 'group_fund_transactions', 'collection_batches',
+    'collection_batch_lines', 'journal_entries', 'journal_lines', 'fee_transactions',
+    'working_days', 'holidays', 'business_entities', 'cheque_register',
+    'cash_consolidations', 'approval_requests', 'accounting_periods', 'import_batches',
+    'audit_log', 'member_documents', 'message_queue'
+}
+
+
+def current_company_id(default=1):
+    try:
+        from flask import g, session
+        if getattr(g, 'company_id', None):
+            return int(g.company_id)
+        return int(session.get('company_id') or default)
+    except Exception:
+        return default
+
+
+def _tenant_stamp_insert(sql, params=()):
+    """Add company_id to INSERT statements for tenant tables when omitted."""
+    m = re.match(r'(?is)^(\s*INSERT\s+INTO\s+)([\[\]A-Za-z0-9_\.]+)(\s*\()([^)]*)(\)\s*VALUES\s*\()(.+)$', str(sql).strip())
+    if not m:
+        return sql, params
+    table = m.group(2).replace('[', '').replace(']', '').split('.')[-1].lower()
+    cols = [c.strip().replace('[', '').replace(']', '').lower() for c in m.group(4).split(',')]
+    if table not in TENANT_TABLES or 'company_id' in cols:
+        return sql, params
+    stamped_sql = f"{m.group(1)}{m.group(2)}{m.group(3)}company_id,{m.group(4)}{m.group(5)}?,{m.group(6)}"
+    stamped_params = (current_company_id(),) + tuple(params or ())
+    return stamped_sql, stamped_params
 
 
 def _open_connection():
@@ -101,6 +137,7 @@ def insert(sql, params=()):
     """Execute INSERT and return new ID."""
     try:
         c = get_db()
+        sql, params = _tenant_stamp_insert(sql, params)
         cur = c.cursor()
         cur.execute(sql, params)
         cur.execute("SELECT ISNULL(CAST(SCOPE_IDENTITY() AS INT), ISNULL(CAST(@@IDENTITY AS INT), 0))")
@@ -135,6 +172,7 @@ def db_transaction():
 def _insert_c(conn, sql, params=()):
     """Insert using existing connection (for use within transactions)."""
     try:
+        sql, params = _tenant_stamp_insert(sql, params)
         cur = conn.cursor()
         cur.execute(sql, params)
         cur.execute("SELECT ISNULL(CAST(SCOPE_IDENTITY() AS INT), ISNULL(CAST(@@IDENTITY AS INT), 0))")

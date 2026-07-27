@@ -50,6 +50,7 @@ def controls_home():
     pending_cheques = scalar("SELECT COUNT(*) FROM cheque_register WHERE status IN ('PREPARED','APPROVED')") or 0
     pending_messages = scalar("SELECT COUNT(*) FROM message_queue WHERE status='PENDING'") or 0
     members_without_consent = scalar("SELECT COUNT(*) FROM members WHERE status=1 AND consent_date IS NULL") or 0
+    pending_approvals = scalar("SELECT COUNT(*) FROM approval_requests WHERE status='PENDING'") or 0
     pending_cashups = scalar("""
         SELECT COUNT(*)
         FROM working_days wd
@@ -63,7 +64,67 @@ def controls_home():
                            pending_cheques=pending_cheques,
                            pending_messages=pending_messages,
                            members_without_consent=members_without_consent,
+                           pending_approvals=pending_approvals,
                            pending_cashups=pending_cashups)
+
+
+@app.route('/controls/approvals')
+@login_required
+@manager_required
+def approval_requests():
+    status = request.args.get('status', 'PENDING')
+    data = rows("""
+        SELECT * FROM approval_requests
+        WHERE (?='' OR status=?)
+        ORDER BY CASE WHEN status='PENDING' THEN 0 ELSE 1 END, requested_at DESC, id DESC
+    """, (status, status))
+    counts = {
+        'PENDING': scalar("SELECT COUNT(*) FROM approval_requests WHERE status='PENDING'") or 0,
+        'APPROVED': scalar("SELECT COUNT(*) FROM approval_requests WHERE status='APPROVED' AND used_at IS NULL") or 0,
+        'USED': scalar("SELECT COUNT(*) FROM approval_requests WHERE status='APPROVED' AND used_at IS NOT NULL") or 0,
+        'REJECTED': scalar("SELECT COUNT(*) FROM approval_requests WHERE status='REJECTED'") or 0,
+    }
+    return render_template('approval_requests.html', data=data, status=status, counts=counts)
+
+
+@app.route('/controls/approvals/<int:id>/review', methods=['POST'])
+@login_required
+@manager_required
+def approval_review(id):
+    req = row("SELECT * FROM approval_requests WHERE id=?", (id,))
+    if not req:
+        flash('Approval request not found.', 'danger')
+        return redirect(url_for('approval_requests'))
+    if req['status'] != 'PENDING':
+        flash('This request has already been reviewed.', 'warning')
+        return redirect(url_for('approval_requests'))
+    if req['requested_by'] == session.get('username'):
+        flash('Maker-checker blocked: you cannot approve your own request.', 'danger')
+        return redirect(url_for('approval_requests'))
+    if req['action_type'] in ('USER_ROLE_CHANGE', 'USER_CREATE_SENSITIVE') and session.get('role') != 'admin':
+        flash('Only another administrator can approve sensitive user access changes.', 'danger')
+        return redirect(url_for('approval_requests'))
+    action = request.form.get('action')
+    note = request.form.get('review_note', '').strip()
+    if action == 'approve':
+        execute("""
+            UPDATE approval_requests
+            SET status='APPROVED', reviewed_by=?, reviewed_at=GETDATE(), review_note=?
+            WHERE id=?
+        """, (session['username'], note, id))
+        log_action('approval_approved', f'{req["action_type"]} #{id}')
+        flash('Request approved. The maker may now complete the action.', 'success')
+    elif action == 'reject':
+        execute("""
+            UPDATE approval_requests
+            SET status='REJECTED', reviewed_by=?, reviewed_at=GETDATE(), review_note=?
+            WHERE id=?
+        """, (session['username'], note, id))
+        log_action('approval_rejected', f'{req["action_type"]} #{id}')
+        flash('Request rejected.', 'warning')
+    else:
+        flash('Invalid review action.', 'danger')
+    return redirect(url_for('approval_requests'))
 
 
 @app.route('/controls/cheques', methods=['GET', 'POST'])

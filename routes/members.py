@@ -126,14 +126,27 @@ def groups():
     page   = min(page, pages)
     offset = (page - 1) * PER_PAGE
     data = rows(f"""
-        SELECT g.*, po.name AS officer_name,
-               COUNT(m.id) AS member_count
+        SELECT
+            g.id,
+            g.name,
+            g.meeting_day,
+            g.meeting_time,
+            g.meeting_place,
+            g.min_members,
+            g.program_officer_id,
+            g.formation_date,
+            g.status,
+            po.name AS officer_name,
+            ISNULL(mc.member_count, 0) AS member_count
         FROM groups g
-        JOIN program_officers po ON po.id=g.program_officer_id
-        LEFT JOIN members m ON m.group_id=g.id AND m.status=1
+        JOIN program_officers po ON po.id = g.program_officer_id
+        LEFT JOIN (
+            SELECT group_id, COUNT(*) AS member_count
+            FROM members
+            WHERE status = 1
+            GROUP BY group_id
+        ) mc ON mc.group_id = g.id
         WHERE g.name LIKE ? {officer_clause}
-        GROUP BY g.id,g.name,g.meeting_day,g.meeting_time,g.meeting_place,g.min_members,
-                 g.group_fund_balance,g.program_officer_id,g.formation_date,g.status,po.name
         ORDER BY g.name
         OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
     """, where_params + [offset, PER_PAGE])
@@ -673,7 +686,7 @@ def program_new():
                     insurance_rate,service_charge_pct,max_loan_amount) VALUES(?,?,?,?,?,?,?,?)""",
                (request.form['name'], request.form.get('short_name') or request.form['name'][:10],
                 request.form['type'], request.form.get('interest_rate', 0),
-                request.form.get('duration_weeks', 46),
+                request.form.get('duration_weeks', 24),
                 request.form.get('insurance_rate', 1),
                 request.form.get('service_charge_pct', 0),
                 request.form.get('max_loan_amount') or None))
@@ -696,7 +709,7 @@ def program_edit(id):
                  request.form.get('short_name') or request.form['name'][:10],
                  request.form['type'],
                  request.form.get('interest_rate', 0),
-                 request.form.get('duration_weeks', 46),
+                 request.form.get('duration_weeks', 24),
                  request.form.get('insurance_rate', 1),
                  request.form.get('service_charge_pct', 0),
                  request.form.get('max_loan_amount') or None,

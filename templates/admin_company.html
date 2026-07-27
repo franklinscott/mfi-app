@@ -37,6 +37,23 @@
               <label class="form-label fw-semibold">Address</label>
               <textarea name="address" class="form-control" rows="2">{{ company_settings.address }}</textarea>
             </div>
+            <div class="col-md-8">
+              <label class="form-label fw-semibold">Logo File</label>
+              <input name="logo_file" class="form-control"
+                     value="{{ company_settings.logo_file }}"
+                     placeholder="img/bliss-one-logo-primary.png">
+              <div class="form-text">Path inside the static folder.</div>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Preview</label>
+              <div class="border rounded bg-light d-flex align-items-center justify-content-center" style="height:80px;">
+                {% if company_settings.logo_file %}
+                <img src="{{ url_for('static', filename=company_settings.logo_file) }}" alt="Logo" style="max-height:70px;max-width:100%;object-fit:contain;">
+                {% else %}
+                <span class="text-muted small">No logo</span>
+                {% endif %}
+              </div>
+            </div>
             <div class="col-12">
               <label class="form-label fw-semibold">Report Footer</label>
               <input name="report_footer" class="form-control"

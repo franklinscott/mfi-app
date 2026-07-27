@@ -1,4 +1,4 @@
-from app import app, log_action, row, rows, scalar, execute, insert, login_required, MONTHS
+from app import app, log_action, row, rows, scalar, execute, insert, login_required, MONTHS, DatabaseError
 from flask import render_template, request, redirect, url_for, session, flash
 from werkzeug.security import generate_password_hash, check_password_hash
 from datetime import date, datetime, timezone
@@ -30,9 +30,21 @@ def login():
         if _is_locked(ip):
             flash('Too many failed attempts. Please wait 10 minutes before trying again.', 'danger')
             return render_template('login.html')
-        u = row("SELECT * FROM users WHERE username=? AND is_active=1", (request.form['username'],))
+        username = request.form['username'].strip()
+        try:
+            u = row("SELECT * FROM users WHERE username=? AND is_active=1", (username,))
+        except Exception as e:
+            flash(f'Database connection failed. Check that SQL Server is running and the app database is reachable. Details: {str(e)[:180]}', 'danger')
+            return render_template('login.html'), 503
+        if u and u.get('locked_until') and u['locked_until'] > datetime.now():
+            flash(f'Account is locked until {u["locked_until"]}. Ask an administrator to reset the password if urgent.', 'danger')
+            return render_template('login.html')
         if u and check_password_hash(u['password_hash'], request.form['password']):
             _fail_log.pop(ip, None)   # clear failures on success
+            try:
+                execute("UPDATE users SET failed_login_count=0, locked_until=NULL, last_login_at=GETDATE() WHERE id=?", (u['id'],))
+            except Exception:
+                pass
             session.clear()
             session.permanent     = True
             session['user_id']    = u['id']
@@ -40,6 +52,7 @@ def login():
             session['full_name']  = u['full_name'] or u['username']
             session['role']       = u['role']
             session['officer_id'] = u.get('officer_id')
+            session['company_id'] = int(u.get('company_id') or 1)
             session['_last_active'] = datetime.now(timezone.utc).isoformat()
             force_change = bool(u.get('force_password_change')) or check_password_hash(u['password_hash'], 'admin123')
             if force_change:
@@ -49,6 +62,15 @@ def login():
             return redirect(request.args.get('next') or url_for('dashboard'))
         _record_fail(ip)
         remaining = _MAX_ATTEMPTS - len(_fail_log[ip])
+        if u:
+            try:
+                new_count = int(u.get('failed_login_count') or 0) + 1
+                if new_count >= _MAX_ATTEMPTS:
+                    execute("UPDATE users SET failed_login_count=?, locked_until=DATEADD(minute,10,GETDATE()) WHERE id=?", (new_count, u['id']))
+                else:
+                    execute("UPDATE users SET failed_login_count=? WHERE id=?", (new_count, u['id']))
+            except Exception:
+                pass
         flash(f'Invalid username or password. {remaining} attempt(s) remaining before lockout.', 'danger')
     return render_template('login.html')
 
@@ -204,6 +226,29 @@ def dashboard():
             'expense': round(expense_today, 2),
             'profit': round(income_today - expense_today, 2),
         }
+        gl_missing_today = int((scalar("""
+            SELECT COUNT(*) FROM loan_transactions lt
+            WHERE lt.trans_date=? AND NOT EXISTS (
+                SELECT 1 FROM journal_entries je
+                WHERE je.reference LIKE CONCAT('LN', lt.loan_id, '%') AND je.entry_date=lt.trans_date
+            )
+        """, (profit_date,)) or 0))
+        pending_approvals = int(scalar("SELECT COUNT(*) FROM approval_requests WHERE status='PENDING'") or 0)
+        cashup_done = bool(row("SELECT TOP 1 id FROM cash_consolidations WHERE trans_date=?", (profit_date,)))
+        glp = float(scalar("SELECT ISNULL(SUM(outstanding),0) FROM loan_accounts WHERE status=1") or 0)
+        par30 = float(scalar("""
+            SELECT ISNULL(SUM(la.outstanding),0)
+            FROM loan_accounts la
+            WHERE la.status=1 AND EXISTS (
+                SELECT 1 FROM loan_schedule s
+                WHERE s.loan_id=la.id AND s.status!=1 AND (s.installment_amount-s.paid_amount)>0
+                  AND DATEDIFF(day, s.due_date, ?) >= 30
+            )
+        """, (profit_date,)) or 0)
+        owner_profit['pending_approvals'] = pending_approvals
+        owner_profit['gl_missing_today'] = gl_missing_today
+        owner_profit['cashup_done'] = cashup_done
+        owner_profit['par30_pct'] = round(par30 / glp * 100, 2) if glp else 0.0
     if oid and wd:
         today_collected = scalar("""
             SELECT ISNULL(SUM(lt.credit),0)

@@ -1,6 +1,7 @@
 from app import (app, row, rows, scalar, execute, insert, db_transaction,
                   _insert_c, _execute_c, log_action, login_required, admin_required,
                   manager_required, cash_ops_required, my_officer_id, add_months, _apply_loan_repayment,
+                  request_or_consume_approval,
                   _auto_post)
 from flask import render_template, request, redirect, url_for, session, flash
 from datetime import date, datetime, timedelta
@@ -98,7 +99,7 @@ def _create_group_loan_atomic(mid, mem, program_id, amount, rate, total, sc, dda
               disbursement_method,bank_entity_id,approval_status,recommended_by,approved_by,approved_at)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,GETDATE())
         """, (mid, mem['group_id'], program_id, cycle, amount, sc, rate, ddate,
-              inst_amount, total, amount + sc, purpose, laf_number, cheque_number,
+              inst_amount, total, total_repay, purpose, laf_number, cheque_number,
               grace_period, monthly_income, disb_method, bank_entity_id,
               'DISBURSED', username, username))
 
@@ -160,7 +161,7 @@ def _create_individual_loan_atomic(mid, program_id, amount, rate, total, sc, dda
                disbursement_method,bank_entity_id,approval_status,recommended_by,approved_by,approved_at)
             VALUES (?,NULL,?,?,?,?,?,?,?,?,?,?,'INDIVIDUAL',?,?,?,?,?,?,?,GETDATE())
         """, (mid, program_id, cycle, amount, sc, rate, ddate, inst_amount, total,
-              amount + sc, purpose, freq, cheque_number, disb_method, bank_entity_id,
+              total_repay, purpose, freq, cheque_number, disb_method, bank_entity_id,
               'DISBURSED', username, username))
 
         due = next_non_holiday_from(add_months(start_d, 1) if freq == 'MONTHLY'
@@ -186,6 +187,9 @@ def _create_individual_loan_atomic(mid, program_id, amount, rate, total, sc, dda
 
     return lid
 
+
+GROUP_LOAN_INTEREST_RATE = 20.0
+GROUP_LOAN_INSTALLMENTS = 24
 
 PER_PAGE = 50
 
@@ -261,8 +265,8 @@ def loan_new():
         mem    = row("SELECT * FROM members WHERE id=?", (mid,))
         prog   = row("SELECT * FROM programs WHERE id=?", (request.form['program_id'],))
         amount = float(request.form['disbursed_amount'])
-        rate   = float(request.form['interest_rate'])
-        total  = int(request.form['total_installments'])
+        rate   = GROUP_LOAN_INTEREST_RATE
+        total  = GROUP_LOAN_INSTALLMENTS
         sc     = float(request.form.get('service_charge', 0))
         ddate  = request.form['disbursed_date']
         purpose = request.form.get('purpose', '')
@@ -495,8 +499,8 @@ def _disburse_single(mid, group_id, program_id, amount, ddate, ins_rate, user,
     if row("SELECT id FROM loan_accounts WHERE member_id=? AND status=1", (mid,)):
         return None, 'Already has an active loan'
 
-    rate        = float(prog['interest_rate'])
-    total       = int(prog['duration_weeks'])
+    rate        = GROUP_LOAN_INTEREST_RATE
+    total       = GROUP_LOAN_INSTALLMENTS
     sc          = round(amount * rate / 100, 2)
     total_repay = round(amount + sc, 2)
     inst_amount = round(total_repay / total, 2)
@@ -745,6 +749,15 @@ def loan_detail(id):
             loan['bank_account_number'] = bank['account_number']
     schedule     = rows("SELECT * FROM loan_schedule WHERE loan_id=? ORDER BY installment_no", (id,))
     transactions = rows("SELECT * FROM loan_transactions WHERE loan_id=? ORDER BY trans_date DESC", (id,))
+    merge_candidates = []
+    if loan['status'] == 1 and session.get('role') in ('admin', 'manager'):
+        merge_candidates = rows("""
+            SELECT id, disbursed_date, disbursed_amount, outstanding,
+                   installment_amount, total_installments, cheque_number
+            FROM loan_accounts
+            WHERE member_id=? AND id<>? AND status=1
+            ORDER BY disbursed_date, id
+        """, (loan['member_id'], id))
     total_paid   = sum(float(s['paid_amount']) for s in schedule)
     total_due    = sum(float(s['installment_amount']) for s in schedule)
     sec_row = row("""
@@ -774,6 +787,7 @@ def loan_detail(id):
                            sec_pct_label=sec_pct_label,
                            sec_required=sec_required,
                            loan_outstanding=loan_outstanding,
+                           merge_candidates=merge_candidates,
                            today=date.today().isoformat(), current_wd=current_wd)
 
 
@@ -819,6 +833,11 @@ def loan_adjust(id):
         flash(f'Insufficient {label.lower()} balance ({float(acct["balance"]):,.2f}).', 'danger')
         return redirect(url_for('loan_detail', id=id))
 
+    payload = {'loan_id': id, 'source': source, 'amount': round(amount, 2), 'date': adate}
+    if not request_or_consume_approval('LOAN_ADJUSTMENT', 'loan', id,
+                                       f'{label} offset {amount:,.2f} on Loan #{id}', payload):
+        return redirect(url_for('loan_detail', id=id))
+
     insert("INSERT INTO savings_transactions(account_id,trans_date,debit,description,created_by) VALUES(?,?,?,?,?)",
            (acct['id'], adate, amount, f'{label} offset — Loan #{id} adjustment', session['username']))
     execute("UPDATE savings_accounts SET balance=balance-? WHERE id=?", (amount, acct['id']))
@@ -827,6 +846,132 @@ def loan_adjust(id):
     log_action('loan_adjust', f'Loan {id}: {label} offset {amount:,.2f} on {adate}')
     flash(f'Adjustment saved — {amount:,.2f} applied from {label.lower()} account.', 'success')
     return redirect(url_for('loan_detail', id=id))
+
+
+@app.route('/loans/<int:id>/merge', methods=['POST'])
+@login_required
+@manager_required
+def loan_merge(id):
+    """Merge split loans for one member into a single master loan.
+
+    Used for Bliss legacy imports where the old system split facilities above
+    8,000 into separate loan accounts. Accounting entries are not reposted;
+    existing transactions are moved to the master loan and the extra loan
+    records are closed with an audit note.
+    """
+    master = row("SELECT * FROM loan_accounts WHERE id=?", (id,))
+    if not master or master['status'] != 1:
+        flash('Master loan not found or not active.', 'danger')
+        return redirect(url_for('loan_detail', id=id))
+
+    selected = []
+    for raw in request.form.getlist('merge_loan_ids'):
+        try:
+            lid = int(raw)
+        except Exception:
+            continue
+        if lid != id and lid not in selected:
+            selected.append(lid)
+    if not selected:
+        flash('Select at least one split loan to merge.', 'warning')
+        return redirect(url_for('loan_detail', id=id))
+
+    ph = ','.join('?' for _ in selected)
+    source_loans = rows(f"SELECT * FROM loan_accounts WHERE id IN ({ph})", selected)
+    found_ids = {int(l['id']) for l in source_loans}
+    missing = [lid for lid in selected if lid not in found_ids]
+    if missing:
+        flash(f'Some selected loans were not found: {missing}', 'danger')
+        return redirect(url_for('loan_detail', id=id))
+
+    for loan in source_loans:
+        if int(loan['member_id']) != int(master['member_id']):
+            flash('Merge blocked. All loans must belong to the same member.', 'danger')
+            return redirect(url_for('loan_detail', id=id))
+        if int(loan['status']) != 1:
+            flash(f'Loan #{loan["id"]} is not active and cannot be merged.', 'danger')
+            return redirect(url_for('loan_detail', id=id))
+
+    all_ids = [id] + selected
+    all_ph = ','.join('?' for _ in all_ids)
+    principal = sum(float(l['disbursed_amount'] or 0) for l in [master] + source_loans)
+    service_charge = sum(float(l['service_charge'] or 0) for l in [master] + source_loans)
+    rate = GROUP_LOAN_INTEREST_RATE if (master.get('loan_type') or 'GROUP') == 'GROUP' else float(master.get('interest_rate') or 0)
+    installments = GROUP_LOAN_INSTALLMENTS if (master.get('loan_type') or 'GROUP') == 'GROUP' else int(master.get('total_installments') or GROUP_LOAN_INSTALLMENTS)
+    total_repay = round(principal * (1 + rate / 100.0), 2)
+    installment = round(total_repay / max(1, installments), 2)
+    paid_total = float(scalar(f"SELECT ISNULL(SUM(credit),0) FROM loan_transactions WHERE loan_id IN ({all_ph})", all_ids) or 0)
+    paid_for_schedule = min(paid_total, total_repay)
+    first_due = scalar(f"SELECT MIN(due_date) FROM loan_schedule WHERE loan_id IN ({all_ph})", all_ids)
+    if not first_due:
+        first_due = master['disbursed_date'] + timedelta(weeks=1)
+    if hasattr(first_due, 'date') and not isinstance(first_due, date):
+        first_due = first_due.date()
+    elif isinstance(first_due, str):
+        first_due = datetime.strptime(first_due[:10], '%Y-%m-%d').date()
+
+    payload = {'master_loan_id': id, 'merge_loan_ids': selected, 'principal': round(principal, 2), 'installments': installments}
+    if not request_or_consume_approval('LOAN_MERGE', 'loan', id,
+                                       f'Merge {len(selected)} split loan(s) into Loan #{id}', payload):
+        return redirect(url_for('loan_detail', id=id))
+
+    try:
+        with db_transaction() as c:
+            for src in source_loans:
+                src_id = int(src['id'])
+                _execute_c(c, """
+                    UPDATE loan_transactions
+                    SET description = LEFT(ISNULL(description,'') + ?, 200), loan_id=?
+                    WHERE loan_id=?
+                """, (f' (merged from Loan #{src_id})', id, src_id))
+                note = f'Merged into Loan #{id} on {date.today().isoformat()} by {session.get("username", "system")}'
+                _execute_c(c, """
+                    UPDATE loan_accounts
+                    SET status=2, outstanding=0, overdue_amount=0,
+                        approval_note=LEFT(ISNULL(approval_note + ' | ', '') + ?, 500)
+                    WHERE id=?
+                """, (note, src_id))
+
+            _execute_c(c, f"DELETE FROM loan_schedule WHERE loan_id IN ({all_ph})", all_ids)
+
+            remaining_paid = paid_for_schedule
+            due = first_due
+            for n in range(1, installments + 1):
+                sched_amt = installment if n < installments else round(total_repay - installment * (installments - 1), 2)
+                paid = round(min(remaining_paid, sched_amt), 2)
+                remaining_paid = round(max(0.0, remaining_paid - paid), 2)
+                sched_status = 1 if paid >= sched_amt else (2 if paid > 0 else 0)
+                paid_date = due if sched_status == 1 else None
+                _insert_c(c, """
+                    INSERT INTO loan_schedule(loan_id,installment_no,due_date,installment_amount,paid_amount,status,paid_date)
+                    VALUES(?,?,?,?,?,?,?)
+                """, (id, n, due, sched_amt, paid, sched_status, paid_date))
+                due = due + timedelta(weeks=1)
+
+            outstanding = round(max(0.0, total_repay - paid_for_schedule), 2)
+            status = 2 if outstanding <= 0 else 1
+            merged_note = f'Merged split loans {selected} into this master loan on {date.today().isoformat()}.'
+            _execute_c(c, """
+                UPDATE loan_accounts
+                SET disbursed_amount=?, service_charge=?, interest_rate=?, total_installments=?,
+                    installment_amount=?, outstanding=?, status=?, overdue_amount=(
+                        SELECT ISNULL(SUM(installment_amount-paid_amount),0)
+                        FROM loan_schedule
+                        WHERE loan_id=? AND due_date<GETDATE() AND status<>1
+                    ), group_fund_weekly=?, approval_note=LEFT(ISNULL(approval_note + ' | ', '') + ?, 500)
+                WHERE id=?
+            """, (principal, service_charge, rate, installments, installment, outstanding, status,
+                  id, round(installment * 0.05, 2), merged_note, id))
+
+        log_action('loan_merge', f'Loan {id} merged source loans {selected}')
+        msg = f'Merged {len(selected)} split loan(s). Master loan is now {principal:,.2f} over {installments} weeks.'
+        if paid_total > total_repay:
+            msg += f' Note: payments exceed merged repayable amount by {paid_total - total_repay:,.2f}; review member statement.'
+        flash(msg, 'success')
+    except Exception as e:
+        flash(f'Merge failed. Nothing was saved: {e}', 'danger')
+    return redirect(url_for('loan_detail', id=id))
+
 
 
 @app.route('/loans/<int:id>/print-schedule')
@@ -913,6 +1058,11 @@ def loan_foreclose(id):
             interest = 0.0
         return principal, interest
 
+    payload = {'loan_id': id, 'cash_amount': round(cash_amt, 2), 'security_applied': round(sec_applied, 2), 'date': fdate}
+    if not request_or_consume_approval('LOAN_FORECLOSURE', 'loan', id,
+                                       f'Foreclose Loan #{id}: cash {cash_amt:,.2f}, security {sec_applied:,.2f}', payload):
+        return redirect(url_for('loan_detail', id=id))
+
     try:
         with db_transaction() as c:
             if cash_amt > 0:
@@ -996,6 +1146,11 @@ def loan_reschedule(id):
             SELECT ISNULL(MAX(installment_no), 0) FROM loan_schedule
             WHERE loan_id=? AND status=1
         """, (id,)) or 0
+
+        payload = {'loan_id': id, 'new_installments': new_total, 'start_date': start_date, 'outstanding': round(outstanding, 2)}
+        if not request_or_consume_approval('LOAN_RESCHEDULE', 'loan', id,
+                                           f'Reschedule Loan #{id} to {new_total} installment(s)', payload):
+            return redirect(url_for('loan_detail', id=id))
 
         execute("DELETE FROM loan_schedule WHERE loan_id=? AND status!=1", (id,))
         for i in range(1, new_total + 1):
@@ -1866,6 +2021,11 @@ def loan_writeoff(id):
 
         write_off_date = request.form['write_off_date']
         reason         = request.form.get('reason', '').strip() or 'Write-off'
+
+        payload = {'loan_id': id, 'amount': round(outstanding, 2), 'date': write_off_date, 'reason': reason}
+        if not request_or_consume_approval('LOAN_WRITEOFF', 'loan', id,
+                                           f'Write off Loan #{id}: {outstanding:,.2f}', payload):
+            return redirect(url_for('loan_detail', id=id))
 
         # GL: DR 5202 Bad Debts Written Off, CR 1101/1102 Loans Receivable
         loan_acct = '1102' if loan.get('loan_type') == 'INDIVIDUAL' else '1101'

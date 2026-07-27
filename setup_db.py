@@ -6,20 +6,34 @@ MASTER = "Driver={ODBC Driver 17 for SQL Server};Server=.;Database=master;Truste
 MFI    = "Driver={ODBC Driver 17 for SQL Server};Server=.;Database=MFI;Trusted_Connection=yes;TrustServerCertificate=yes;Encrypt=no;"
 
 DDL = """
+CREATE TABLE companies (
+    id INT IDENTITY PRIMARY KEY,
+    company_code NVARCHAR(50) NOT NULL UNIQUE,
+    company_name NVARCHAR(150) NOT NULL,
+    database_name NVARCHAR(128),
+    is_active BIT NOT NULL DEFAULT 1,
+    created_at DATETIME NOT NULL DEFAULT GETDATE()
+);
+
 CREATE TABLE users (
     id INT IDENTITY PRIMARY KEY,
     username NVARCHAR(50) NOT NULL UNIQUE,
     password_hash NVARCHAR(200) NOT NULL,
     full_name NVARCHAR(100),
     role NVARCHAR(20) NOT NULL DEFAULT 'staff',
+    company_id INT NOT NULL DEFAULT 1 REFERENCES companies(id),
     is_active BIT NOT NULL DEFAULT 1,
     force_password_change BIT NOT NULL DEFAULT 0,
     password_changed_at DATETIME NULL,
+    failed_login_count INT NOT NULL DEFAULT 0,
+    locked_until DATETIME NULL,
+    last_login_at DATETIME NULL,
     created_at DATETIME NOT NULL DEFAULT GETDATE()
 );
 
 CREATE TABLE company_settings (
     id INT IDENTITY PRIMARY KEY,
+    company_id INT NOT NULL DEFAULT 1 REFERENCES companies(id),
     company_name NVARCHAR(150) NOT NULL DEFAULT 'MicroFinance',
     short_name NVARCHAR(50) NOT NULL DEFAULT 'MFI',
     license_no NVARCHAR(80),
@@ -34,6 +48,7 @@ CREATE TABLE company_settings (
 
 CREATE TABLE program_officers (
     id INT IDENTITY PRIMARY KEY,
+    company_id INT NOT NULL DEFAULT 1 REFERENCES companies(id),
     name NVARCHAR(100) NOT NULL,
     code INT NOT NULL UNIQUE,
     phone NVARCHAR(20),
@@ -42,6 +57,7 @@ CREATE TABLE program_officers (
 
 CREATE TABLE groups (
     id INT IDENTITY PRIMARY KEY,
+    company_id INT NOT NULL DEFAULT 1 REFERENCES companies(id),
     name NVARCHAR(100) NOT NULL,
     meeting_day INT NOT NULL DEFAULT 1,
     meeting_time NVARCHAR(20),
@@ -54,6 +70,7 @@ CREATE TABLE groups (
 
 CREATE TABLE members (
     id INT IDENTITY PRIMARY KEY,
+    company_id INT NOT NULL DEFAULT 1 REFERENCES companies(id),
     group_id INT NULL REFERENCES groups(id),
     passbook_no INT NOT NULL,
     name NVARCHAR(100) NOT NULL,
@@ -93,16 +110,18 @@ CREATE TABLE member_status_history (
 
 CREATE TABLE programs (
     id INT IDENTITY PRIMARY KEY,
+    company_id INT NOT NULL DEFAULT 1 REFERENCES companies(id),
     name NVARCHAR(100) NOT NULL,
     short_name NVARCHAR(30) NOT NULL,
     type NVARCHAR(20) NOT NULL DEFAULT 'LOAN',
     interest_rate DECIMAL(10,4) NOT NULL DEFAULT 0,
-    duration_weeks INT NOT NULL DEFAULT 46,
+    duration_weeks INT NOT NULL DEFAULT 24,
     is_active BIT NOT NULL DEFAULT 1
 );
 
 CREATE TABLE loan_accounts (
     id INT IDENTITY PRIMARY KEY,
+    company_id INT NOT NULL DEFAULT 1 REFERENCES companies(id),
     member_id INT NOT NULL REFERENCES members(id),
     group_id INT NULL REFERENCES groups(id),
     program_id INT NOT NULL REFERENCES programs(id),
@@ -130,6 +149,7 @@ CREATE TABLE loan_accounts (
 
 CREATE TABLE loan_schedule (
     id INT IDENTITY PRIMARY KEY,
+    company_id INT NOT NULL DEFAULT 1 REFERENCES companies(id),
     loan_id INT NOT NULL REFERENCES loan_accounts(id),
     installment_no INT NOT NULL,
     due_date DATE NOT NULL,
@@ -142,6 +162,7 @@ CREATE TABLE loan_schedule (
 
 CREATE TABLE loan_transactions (
     id INT IDENTITY PRIMARY KEY,
+    company_id INT NOT NULL DEFAULT 1 REFERENCES companies(id),
     loan_id INT NOT NULL REFERENCES loan_accounts(id),
     trans_date DATE NOT NULL DEFAULT GETDATE(),
     debit DECIMAL(18,2) NOT NULL DEFAULT 0,
@@ -197,6 +218,7 @@ CREATE TABLE message_queue (
 
 CREATE TABLE savings_accounts (
     id INT IDENTITY PRIMARY KEY,
+    company_id INT NOT NULL DEFAULT 1 REFERENCES companies(id),
     member_id INT NOT NULL REFERENCES members(id),
     program_id INT NOT NULL REFERENCES programs(id),
     opened_date DATE NOT NULL DEFAULT GETDATE(),
@@ -207,6 +229,7 @@ CREATE TABLE savings_accounts (
 
 CREATE TABLE savings_transactions (
     id INT IDENTITY PRIMARY KEY,
+    company_id INT NOT NULL DEFAULT 1 REFERENCES companies(id),
     account_id INT NOT NULL REFERENCES savings_accounts(id),
     trans_date DATE NOT NULL DEFAULT GETDATE(),
     debit DECIMAL(18,2) NOT NULL DEFAULT 0,
@@ -324,13 +347,80 @@ CREATE TABLE journal_lines (
     memo NVARCHAR(200)
 );
 
+CREATE TABLE approval_requests (
+    id INT IDENTITY PRIMARY KEY,
+    action_type NVARCHAR(80) NOT NULL,
+    target_type NVARCHAR(50) NULL,
+    target_id INT NULL,
+    summary NVARCHAR(500) NOT NULL,
+    payload_hash NVARCHAR(64) NOT NULL,
+    payload NVARCHAR(MAX) NULL,
+    status NVARCHAR(20) NOT NULL DEFAULT 'PENDING',
+    requested_by NVARCHAR(100) NOT NULL,
+    requested_at DATETIME NOT NULL DEFAULT GETDATE(),
+    reviewed_by NVARCHAR(100) NULL,
+    reviewed_at DATETIME NULL,
+    review_note NVARCHAR(500) NULL,
+    used_at DATETIME NULL
+);
+
+CREATE TABLE accounting_periods (
+    id INT IDENTITY PRIMARY KEY,
+    period_name NVARCHAR(80) NOT NULL,
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    status NVARCHAR(20) NOT NULL DEFAULT 'OPEN',
+    locked_by NVARCHAR(100) NULL,
+    locked_at DATETIME NULL,
+    notes NVARCHAR(500) NULL,
+    created_at DATETIME NOT NULL DEFAULT GETDATE()
+);
+
+CREATE TABLE import_batches (
+    id INT IDENTITY PRIMARY KEY,
+    source NVARCHAR(50) NOT NULL,
+    entity NVARCHAR(50) NOT NULL,
+    filename NVARCHAR(260) NULL,
+    dry_run BIT NOT NULL DEFAULT 0,
+    total_rows INT NOT NULL DEFAULT 0,
+    inserted_rows INT NOT NULL DEFAULT 0,
+    skipped_rows INT NOT NULL DEFAULT 0,
+    error_count INT NOT NULL DEFAULT 0,
+    status NVARCHAR(20) NOT NULL DEFAULT 'COMPLETED',
+    notes NVARCHAR(MAX) NULL,
+    created_by NVARCHAR(100) NULL,
+    created_at DATETIME NOT NULL DEFAULT GETDATE(),
+    rolled_back_by NVARCHAR(100) NULL,
+    rolled_back_at DATETIME NULL,
+    rollback_note NVARCHAR(500) NULL
+);
+
+ALTER TABLE program_officers ADD source_import_batch_id INT NULL;
+ALTER TABLE groups ADD source_import_batch_id INT NULL;
+ALTER TABLE members ADD source_import_batch_id INT NULL;
+ALTER TABLE loan_accounts ADD source_import_batch_id INT NULL;
+ALTER TABLE loan_schedule ADD source_import_batch_id INT NULL;
+ALTER TABLE loan_transactions ADD source_import_batch_id INT NULL;
+ALTER TABLE savings_accounts ADD source_import_batch_id INT NULL;
+ALTER TABLE savings_transactions ADD source_import_batch_id INT NULL;
+ALTER TABLE group_fund_transactions ADD source_import_batch_id INT NULL;
+
 CREATE TABLE audit_log (
     id INT IDENTITY PRIMARY KEY,
+    company_id INT NOT NULL DEFAULT 1 REFERENCES companies(id),
     username NVARCHAR(50),
     action NVARCHAR(100),
     details NVARCHAR(500),
     created_at DATETIME NOT NULL DEFAULT GETDATE()
 );
+
+CREATE TRIGGER trg_audit_log_immutable ON audit_log
+INSTEAD OF UPDATE, DELETE
+AS
+BEGIN
+    RAISERROR('Audit log is append-only.', 16, 1);
+    ROLLBACK TRANSACTION;
+END;
 """
 
 SEED = [
@@ -344,8 +434,8 @@ SEED = [
         ('601','Operating Expenses','EXPENSE',70),
     ]),
     ("INSERT INTO programs(name,short_name,type,interest_rate,duration_weeks) VALUES(?,?,?,?,?)", [
-        ('Small Loan','SL','LOAN',20.00,46),
-        ('Small Business Loan','SBL','LOAN',20.00,46),
+        ('Small Loan','SL','LOAN',20.00,24),
+        ('Small Business Loan','SBL','LOAN',20.00,24),
         ('Member Savings','MS','SAVINGS',0,0),
         ('Security Deposit','SD','SECURITY',0,0),
     ]),
@@ -374,6 +464,8 @@ def run():
         if stmt:
             cur.execute(stmt)
     print("Tables created.")
+
+    cur.execute("INSERT INTO companies(company_code,company_name,database_name) VALUES('default','MicroFinance','MFI')")
 
     # Seed data
     for sql, rows in SEED:

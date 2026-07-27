@@ -51,9 +51,11 @@
                 <option value="groups">Groups</option>
                 <option value="members">Members</option>
                 <option value="loans">Loans</option>
+                <option value="repayments">Loan Repayments</option>
+                <option value="security_deposits">Security Deposits</option>
                 <option value="savings">Savings Accounts</option>
               </select>
-              <div class="form-text">Import in order: Groups → Members → Loans → Savings</div>
+              <div class="form-text">Import in order: Groups → Members → Loans → Loan Repayments → Security Deposits → Savings</div>
             </div>
             <div class="mb-3">
               <label class="form-label fw-semibold">File <span class="text-danger">*</span></label>
@@ -155,6 +157,55 @@
                 </div>
               </div>
             </div>
+            <!-- Loan Repayments -->
+            <div class="accordion-item border-bottom">
+              <h6 class="accordion-header">
+                <button class="accordion-button collapsed py-2 fw-semibold" type="button"
+                        data-bs-toggle="collapse" data-bs-target="#cg-repayments">Loan Repayments</button>
+              </h6>
+              <div id="cg-repayments" class="accordion-collapse collapse">
+                <div class="accordion-body pt-1 pb-2">
+                  <span class="col-pill req-pill">payment_date</span>
+                  <span class="col-pill req-pill">amount_paid</span>
+                  <span class="col-pill">loan_id</span>
+                  <span class="col-pill">member_national_id</span>
+                  <span class="col-pill">member_passbook</span>
+                  <span class="col-pill">name</span>
+                  <span class="col-pill">group_name</span>
+                  <div class="text-muted mt-1">
+                    Use <strong>loan_id</strong> when available. Otherwise use national ID, passbook, or borrower name plus group.<br>
+                    Payments are applied FIFO to unpaid schedules and completed loans are closed automatically.
+                  </div>
+                </div>
+              </div>
+            </div>
+            <!-- Security Deposits -->
+            <div class="accordion-item border-bottom">
+              <h6 class="accordion-header">
+                <button class="accordion-button collapsed py-2 fw-semibold" type="button"
+                        data-bs-toggle="collapse" data-bs-target="#cg-security-deposits">Security Deposits</button>
+              </h6>
+              <div id="cg-security-deposits" class="accordion-collapse collapse">
+                <div class="accordion-body pt-1 pb-2">
+                  <span class="col-pill req-pill">date</span>
+                  <span class="col-pill req-pill">credit</span>
+                  <span class="col-pill">debit</span>
+                  <span class="col-pill">member_national_id</span>
+                  <span class="col-pill">member_passbook</span>
+                  <span class="col-pill">member</span>
+                  <span class="col-pill">group</span>
+                  <span class="col-pill">type</span>
+                  <div class="text-muted mt-1">
+                    AMMS transaction statement rows with <strong>Type = SECURITY DEPOSIT</strong> are posted to each member's Security Deposit account.<br>
+                    Credit increases the security balance; debit reduces it for refunds or adjustments.
+                  </div>
+                </div>
+              </div>
+            </div>
+
+
+
+
 
             <!-- Savings -->
             <div class="accordion-item">
@@ -182,6 +233,65 @@
       </div>
     </div>
   </div><!-- /row -->
+
+  <div class="card mt-3">
+    <div class="card-header bg-white fw-semibold py-3">
+      <i class="bi bi-clock-history me-1"></i>Recent Import History
+    </div>
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle mb-0">
+        <thead class="table-light">
+          <tr>
+            <th class="ps-3">Date</th>
+            <th>Source</th>
+            <th>Entity</th>
+            <th>File / DB</th>
+            <th class="text-end">Rows</th>
+            <th class="text-end">Inserted</th>
+            <th class="text-end">Skipped</th>
+            <th class="text-end">Errors</th>
+            <th>Status</th>
+            <th class="pe-3">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for b in import_history %}
+          <tr>
+            <td class="ps-3 small">{{ b.created_at | date_fmt }}</td>
+            <td><span class="badge bg-light text-dark border">{{ b.source }}</span></td>
+            <td>{{ b.entity }}</td>
+            <td class="small text-muted" title="{{ b.notes or '' }}">{{ b.filename or '-' }}</td>
+            <td class="text-end">{{ b.total_rows }}</td>
+            <td class="text-end text-success fw-semibold">{{ b.inserted_rows }}</td>
+            <td class="text-end">{{ b.skipped_rows }}</td>
+            <td class="text-end {% if b.error_count %}text-danger fw-semibold{% endif %}">{{ b.error_count }}</td>
+            <td>
+              <span class="badge {% if b.status=='FAILED' %}bg-danger{% elif b.status=='ROLLED_BACK' %}bg-secondary{% elif b.dry_run %}bg-info text-dark{% elif b.error_count %}bg-warning text-dark{% else %}bg-success{% endif %}">
+                {{ b.status }}{% if b.dry_run %} / DRY{% endif %}
+              </span>
+            </td>
+            <td class="pe-3" style="min-width:220px">
+              {% if not b.dry_run and b.status in ('COMPLETED','FAILED') %}
+              <form method="post" action="{{ url_for('import_batch_rollback', id=b.id) }}" class="d-flex gap-1"
+                    onsubmit="return confirm('Request rollback for import batch #{{ b.id }}? This is approval-controlled and cannot remove records with later dependent activity.')">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input name="rollback_note" class="form-control form-control-sm" placeholder="Reason" required>
+                <button class="btn btn-sm btn-outline-danger">Rollback</button>
+              </form>
+              {% elif b.status == 'ROLLED_BACK' %}
+              <span class="text-muted small">By {{ b.rolled_back_by or '-' }}</span>
+              {% else %}
+              <span class="text-muted small">-</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="10" class="text-center text-muted py-3">No imports recorded yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
 
 </div><!-- /tab-file -->
 

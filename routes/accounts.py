@@ -1,6 +1,6 @@
 from app import (app, row, rows, scalar, execute, insert, db_transaction,
                  _insert_c, _execute_c, log_action, login_required, admin_required,
-                 manager_required, accountant_required)
+                 manager_required, accountant_required, request_or_consume_approval)
 from flask import render_template, request, redirect, url_for, session, flash
 from datetime import date, timedelta
 
@@ -50,6 +50,18 @@ def journal():
         if abs(total_debit - total_credit) > 0.01:
             flash(f'Journal is not balanced. Debit {total_debit:,.2f} differs from credit {total_credit:,.2f}.', 'danger')
             return render_template('journal_form.html', accounts=accounts)
+
+        payload = {
+            'entry_date': request.form['entry_date'],
+            'reference': request.form.get('reference', ''),
+            'description': request.form.get('description', ''),
+            'lines': lines,
+            'total_debit': total_debit,
+            'total_credit': total_credit,
+        }
+        if not request_or_consume_approval('MANUAL_JOURNAL', 'journal', 0,
+                                           f'Manual journal {total_debit:,.2f} on {request.form["entry_date"]}', payload):
+            return redirect(url_for('journal_list'))
 
         with db_transaction() as c:
             eid = _insert_c(c, "INSERT INTO journal_entries(entry_date,reference,description,created_by) VALUES(?,?,?,?)",
@@ -106,6 +118,11 @@ def journal_reverse(id):
         return redirect(url_for('journal_list'))
 
     rdate = request.form.get('entry_date') or date.today().isoformat()
+    payload = {'journal_id': id, 'entry_date': rdate, 'reason': reason}
+    if not request_or_consume_approval('JOURNAL_REVERSAL', 'journal', id,
+                                       f'Reverse journal #{id}: {reason}', payload):
+        return redirect(url_for('journal_list'))
+
     ref = f"REV-{original.get('reference') or id}"
     desc = f"Reversal of journal #{id}: {reason}"
     with db_transaction() as c:
@@ -549,3 +566,49 @@ def loan_loss_provision():
                            total_provision=total_provision,
                            par_30=par_30, par_30_pct=par_30_pct,
                            as_of=as_of)
+
+
+@app.route('/accounts/periods', methods=['GET', 'POST'])
+@login_required
+@accountant_required
+def accounting_periods():
+    if request.method == 'POST':
+        period_name = request.form.get('period_name', '').strip()
+        start_date = request.form.get('start_date')
+        end_date = request.form.get('end_date')
+        notes = request.form.get('notes', '').strip()
+        action = request.form.get('action', 'lock')
+        if not period_name or not start_date or not end_date:
+            flash('Period name, start date and end date are required.', 'danger')
+            return redirect(url_for('accounting_periods'))
+        if start_date > end_date:
+            flash('Start date cannot be after end date.', 'danger')
+            return redirect(url_for('accounting_periods'))
+        if action == 'lock':
+            if row("""
+                SELECT id FROM accounting_periods
+                WHERE status='LOCKED' AND NOT (? > end_date OR ? < start_date)
+            """, (start_date, end_date)):
+                flash('This date range overlaps an already locked period.', 'danger')
+                return redirect(url_for('accounting_periods'))
+            insert("""
+                INSERT INTO accounting_periods(period_name,start_date,end_date,status,locked_by,locked_at,notes)
+                VALUES(?,?,?,'LOCKED',?,GETDATE(),?)
+            """, (period_name, start_date, end_date, session['username'], notes or None))
+            log_action('accounting_period_lock', f'{period_name}: {start_date} to {end_date}')
+            flash('Accounting period locked. Backdated postings inside this period are now blocked.', 'success')
+    periods = rows("SELECT * FROM accounting_periods ORDER BY start_date DESC, id DESC")
+    return render_template('accounting_periods.html', periods=periods)
+
+
+@app.route('/accounts/periods/<int:id>/unlock', methods=['POST'])
+@login_required
+@admin_required
+def accounting_period_unlock(id):
+    p = row("SELECT * FROM accounting_periods WHERE id=?", (id,))
+    if p:
+        execute("UPDATE accounting_periods SET status='OPEN', notes=LEFT(ISNULL(notes + ' | ', '') + ?, 500) WHERE id=?",
+                (f'Unlocked by {session.get("username")}', id))
+        log_action('accounting_period_unlock', f'{p["period_name"]}: {p["start_date"]} to {p["end_date"]}')
+        flash('Accounting period unlocked.', 'warning')
+    return redirect(url_for('accounting_periods'))

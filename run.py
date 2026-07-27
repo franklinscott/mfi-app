@@ -1,9 +1,6 @@
 """
 Run the MFI application.
 """
-# Import routes package FIRST to register all endpoints
-import routes
-
 from app import app, config, logger
 
 if __name__ == '__main__':

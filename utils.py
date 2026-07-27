@@ -148,3 +148,53 @@ def safe_float(value, default=0.0):
         return float(value)
     except (ValueError, TypeError):
         return default
+
+
+def split_flat_repayment(disbursed_amount, interest_rate, payment_amount):
+    """Split a flat-rate loan repayment into principal and interest portions.
+
+    The app uses flat interest: total repayable = principal + principal*rate%.
+    A repayment is split proportionally across principal and interest so GL postings
+    remain consistent for partial payments, full payments, and foreclosure offsets.
+    """
+    disbursed = parse_decimal(disbursed_amount)
+    rate = parse_decimal(interest_rate)
+    payment = parse_decimal(payment_amount)
+    if payment <= 0:
+        return {'principal': Decimal('0.00'), 'interest': Decimal('0.00')}
+    total_due = disbursed + (disbursed * rate / 100)
+    if total_due <= 0:
+        return {'principal': payment.quantize(Decimal('0.01')), 'interest': Decimal('0.00')}
+    principal = (payment * disbursed / total_due).quantize(Decimal('0.01'))
+    interest = (payment - principal).quantize(Decimal('0.01'))
+    return {'principal': principal, 'interest': interest}
+
+
+def allocate_fifo_repayment(schedule_rows, payment_amount):
+    """Allocate repayment to earliest unpaid installments first.
+
+    schedule_rows should contain dictionaries with id/installment_amount/paid_amount.
+    Returns allocation rows without mutating input, suitable for database updates or tests.
+    """
+    remaining = parse_decimal(payment_amount)
+    allocations = []
+    for row in schedule_rows:
+        if remaining <= 0:
+            break
+        inst = parse_decimal(row.get('installment_amount'))
+        paid = parse_decimal(row.get('paid_amount'))
+        due = max(Decimal('0.00'), inst - paid)
+        if due <= 0:
+            continue
+        applied = min(remaining, due).quantize(Decimal('0.01'))
+        new_paid = (paid + applied).quantize(Decimal('0.01'))
+        status = 1 if new_paid >= inst else 2
+        allocations.append({
+            'id': row.get('id'),
+            'installment_no': row.get('installment_no'),
+            'applied': applied,
+            'new_paid': new_paid,
+            'status': status,
+        })
+        remaining = (remaining - applied).quantize(Decimal('0.01'))
+    return allocations

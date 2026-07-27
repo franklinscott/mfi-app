@@ -5,6 +5,7 @@
 {% block content %}
 <div class="row g-3">
   {% set cards = [
+    ('approval_requests','bi-shield-check','Approval Center','Review sensitive maker-checker requests for loan, import, and control actions.', pending_approvals),
     ('cheque_register','bi-bank','Cheque Register','Track prepared, approved, issued, received, and cancelled cheques.', pending_cheques),
     ('cash_consolidation','bi-cash-stack','Cash Consolidation','Total loan officer collections, count office cash, and post the bank deposit.', pending_cashups),
     ('member_score','bi-person-check','Character Score','Review repayment behavior before repeat loans or reactivation.', None),

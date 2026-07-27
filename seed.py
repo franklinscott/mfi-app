@@ -408,8 +408,8 @@ def seed():
     upsert_user(cur, "officer2", "officer123", "Kwame Boateng", "officer", kwame)
     print("  users/officers ready")
 
-    group_prog = ensure_program(cur, "Seed Group Loan - 6 Months", "SGL6", "LOAN", 20, 26, 1, 0, 20000)
-    ind_prog = ensure_program(cur, "Seed Individual Loan", "SIL", "LOAN", 18, 26, 1, 0, 50000)
+    group_prog = ensure_program(cur, "Seed Group Loan - 6 Months", "SGL6", "LOAN", 20, 24, 1, 0, 20000)
+    ind_prog = ensure_program(cur, "Seed Individual Loan", "SIL", "LOAN", 18, 24, 1, 0, 50000)
     sav_prog = ensure_program(cur, "Seed Regular Savings", "SAV", "SAVINGS", 0, 0)
     sec_prog = ensure_program(cur, "Seed Security Deposit", "SEC", "SECURITY", 0, 0)
     print("  programs ready")
@@ -455,25 +455,25 @@ def seed():
     disb = TODAY - timedelta(weeks=12)
     loan1, inst1 = create_loan(
         cur, member_id=members["G001"], group_id=g1, program_id=group_prog, amount=5000, rate=20,
-        disbursed_date=disb, installments=26, loan_type="GROUP", frequency="WEEKLY",
+        disbursed_date=disb, installments=24, loan_type="GROUP", frequency="WEEKLY",
         purpose="SEED: active group cheque loan", bank_id=bank1, cheque_number="SEED-CHQ-1001",
         paid_count=8, partial=True,
     )
     loan2, inst2 = create_loan(
         cur, member_id=members["G002"], group_id=g1, program_id=group_prog, amount=4500, rate=20,
-        disbursed_date=disb - timedelta(weeks=8), installments=26, loan_type="GROUP", frequency="WEEKLY",
+        disbursed_date=disb - timedelta(weeks=8), installments=24, loan_type="GROUP", frequency="WEEKLY",
         purpose="SEED: overdue solidarity test loan", bank_id=bank1, cheque_number="SEED-CHQ-1002",
         paid_count=3, overdue_unpaid=900,
     )
     loan3, inst3 = create_loan(
         cur, member_id=members["G006"], group_id=g2, program_id=group_prog, amount=6000, rate=20,
-        disbursed_date=disb, installments=26, loan_type="GROUP", frequency="WEEKLY",
+        disbursed_date=disb, installments=24, loan_type="GROUP", frequency="WEEKLY",
         purpose="SEED: group cash disbursement loan", disbursement_method="CASH",
         paid_count=9,
     )
     loan4, inst4 = create_loan(
         cur, member_id=members["I001"], group_id=None, program_id=ind_prog, amount=8000, rate=18,
-        disbursed_date=add_months(TODAY, -4), installments=26, loan_type="INDIVIDUAL",
+        disbursed_date=add_months(TODAY, -4), installments=24, loan_type="INDIVIDUAL",
         frequency="WEEKLY", purpose="SEED: individual weekly loan",
         bank_id=bank2, cheque_number="SEED-CHQ-2001", paid_count=12,
     )

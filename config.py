@@ -27,6 +27,9 @@ class Config:
     DB_PASSWORD = os.getenv('DB_PASSWORD', '')
     DB_ENCRYPT = os.getenv('DB_ENCRYPT', 'no')
     DB_TRUST_SERVER_CERTIFICATE = os.getenv('DB_TRUST_SERVER_CERTIFICATE', 'yes')
+    DB_NETWORK_LIBRARY = os.getenv('DB_NETWORK_LIBRARY', '').strip()
+
+    _network_part = f"Network Library={DB_NETWORK_LIBRARY};" if DB_NETWORK_LIBRARY else ""
 
     _auth_part = (
         "Trusted_Connection=yes;"
@@ -37,6 +40,7 @@ class Config:
         f"Driver={{{DB_DRIVER}}};"
         f"Server={DB_SERVER};"
         f"Database={DB_DATABASE};"
+        f"{_network_part}"
         f"{_auth_part}"
         f"TrustServerCertificate={DB_TRUST_SERVER_CERTIFICATE};"
         f"Encrypt={DB_ENCRYPT};"

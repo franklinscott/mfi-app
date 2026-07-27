@@ -95,6 +95,31 @@ class TestPasswordStrength:
         mock_insert.assert_called_once()
 
 
+class TestAdminPasswordRecovery:
+    def test_reset_password_requires_admin(self, client):
+        _login_session(client, role='staff')
+        rv = client.post('/admin/users/2/reset-password')
+        assert rv.status_code == 403
+
+    def test_reset_password_sets_force_change(self, client):
+        _login_session(client, role='admin')
+        user = {
+            'id': 2, 'username': 'officer1', 'full_name': 'Field Officer',
+            'is_active': True,
+        }
+        with patch('routes.admin.row', return_value=user), \
+             patch('routes.admin.execute') as mock_execute, \
+             patch('routes.admin.log_action') as mock_log, \
+             patch('routes.admin._temporary_password', return_value='Tmp-TestPassword-A1'):
+            rv = client.post('/admin/users/2/reset-password')
+
+        assert rv.status_code == 200
+        assert b'Tmp-TestPassword-A1' in rv.data
+        assert b'change' in rv.data.lower()
+        assert 'force_password_change=1' in mock_execute.call_args.args[0]
+        mock_log.assert_called_once()
+
+
 class TestPasswordValidator:
     """Unit tests for the validate_password_strength function."""
 

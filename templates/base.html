@@ -26,9 +26,11 @@
     display: flex; flex-direction: column;
   }
   #sidebar .brand {
-    padding: 1.1rem 1.2rem; font-size: 1.05rem; font-weight: 700;
+    padding: .9rem 1.2rem; font-size: 1.05rem; font-weight: 700;
     color: #fff; border-bottom: 1px solid #2a3550; letter-spacing: .5px;
+    display: flex; align-items: center; gap: .65rem;
   }
+  #sidebar .brand-logo { width: 38px; height: 38px; object-fit: contain; border-radius: 8px; background: #fff; padding: 2px; }
   #sidebar .brand span { color: var(--accent); }
   #sidebar .nav-label {
     font-size: .68rem; font-weight: 600; letter-spacing: 1px;
@@ -128,7 +130,12 @@
 
 <!-- Sidebar -->
 <div id="sidebar">
-  <div class="brand">{{ company.short_name if company else 'MFI' }}<span>.</span></div>
+  <div class="brand">
+    {% if company and company.logo_file %}
+    <img class="brand-logo" src="{{ url_for('static', filename=company.logo_file) }}" alt="{{ company.short_name }} logo">
+    {% endif %}
+    <div>{{ company.short_name if company else 'MFI' }}<span>.</span></div>
+  </div>
 
   <div class="nav-label">Main</div>
   <a href="{{ url_for('dashboard') }}" class="nav-link {% if request.endpoint=='dashboard' %}active{% endif %}">
@@ -142,6 +149,9 @@
   {% if session.role in ('admin', 'manager') %}
   <a href="{{ url_for('controls_home') }}" class="nav-link {% if request.endpoint in ('controls_home','cheque_register','cash_consolidation','member_score','day_close_checklist','message_queue','member_documents') %}active{% endif %}">
     <i class="bi bi-sliders"></i> Controls
+  </a>
+  <a href="{{ url_for('approval_requests') }}" class="nav-link nav-sub {% if request.endpoint and 'approval' in request.endpoint %}active{% endif %}">
+    <i class="bi bi-shield-check"></i> Approval Center
   </a>
   <a href="{{ url_for('cheque_register') }}" class="nav-link nav-sub {% if request.endpoint=='cheque_register' %}active{% endif %}">
     <i class="bi bi-bank"></i> Cheque Register
@@ -231,6 +241,9 @@
   <a href="{{ url_for('loan_loss_provision') }}" class="nav-link {% if request.endpoint=='loan_loss_provision' %}active{% endif %}">
     <i class="bi bi-shield-exclamation"></i> Loan Loss Provision
   </a>
+  <a href="{{ url_for('accounting_periods') }}" class="nav-link {% if request.endpoint and 'accounting_period' in request.endpoint %}active{% endif %}">
+    <i class="bi bi-lock"></i> Period Locks
+  </a>
   {% endif %}
 
   <div class="nav-label">Reports</div>
@@ -273,19 +286,25 @@
       <i class="bi bi-cloud-arrow-down me-1"></i>Backup DB
     </button>
   </form>
-  <a href="{{ url_for('admin_users') }}" class="nav-link {% if 'admin_user' in request.endpoint %}active{% endif %}">
+  <a href="{{ url_for('admin_users') }}" class="nav-link {% if request.endpoint and 'admin_user' in request.endpoint %}active{% endif %}">
     <i class="bi bi-shield-person"></i> Users
+  </a>
+  <a href="{{ url_for('admin_roles') }}" class="nav-link {% if request.endpoint=='admin_roles' %}active{% endif %}">
+    <i class="bi bi-diagram-3"></i> Role Matrix
+  </a>
+  <a href="{{ url_for('admin_companies') }}" class="nav-link {% if request.endpoint=='admin_companies' %}active{% endif %}">
+    <i class="bi bi-buildings"></i> Companies
   </a>
   <a href="{{ url_for('admin_company') }}" class="nav-link {% if request.endpoint=='admin_company' %}active{% endif %}">
     <i class="bi bi-building"></i> Company Profile
   </a>
-  <a href="{{ url_for('admin_audit') }}" class="nav-link {% if 'audit' in request.endpoint %}active{% endif %}">
+  <a href="{{ url_for('admin_audit') }}" class="nav-link {% if request.endpoint and 'audit' in request.endpoint %}active{% endif %}">
     <i class="bi bi-clock-history"></i> Audit Log
   </a>
-  <a href="{{ url_for('holidays') }}" class="nav-link {% if 'holiday' in request.endpoint %}active{% endif %}">
+  <a href="{{ url_for('holidays') }}" class="nav-link {% if request.endpoint and 'holiday' in request.endpoint %}active{% endif %}">
     <i class="bi bi-calendar-x"></i> Holidays
   </a>
-  <a href="{{ url_for('import_data') }}" class="nav-link {% if 'import' in request.endpoint %}active{% endif %}">
+  <a href="{{ url_for('import_data') }}" class="nav-link {% if request.endpoint and 'import' in request.endpoint %}active{% endif %}">
     <i class="bi bi-cloud-arrow-down"></i> Import Data
   </a>
   {% endif %}

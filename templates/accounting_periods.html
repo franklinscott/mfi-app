@@ -1,0 +1,82 @@
+{% extends 'base.html' %}
+{% block title %}Accounting Periods{% endblock %}
+{% block page_title %}Accounting Period Locks{% endblock %}
+
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-4">
+    <div class="card">
+      <div class="card-header bg-white fw-semibold py-3">
+        <i class="bi bi-lock me-1"></i>Lock Period
+      </div>
+      <div class="card-body">
+        <form method="post">
+          <input type="hidden" name="action" value="lock">
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Period Name</label>
+            <input name="period_name" class="form-control" placeholder="e.g. June 2026" required>
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-6">
+              <label class="form-label fw-semibold">Start</label>
+              <input name="start_date" type="date" class="form-control" required>
+            </div>
+            <div class="col-6">
+              <label class="form-label fw-semibold">End</label>
+              <input name="end_date" type="date" class="form-control" required>
+            </div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Notes</label>
+            <textarea name="notes" class="form-control" rows="2" placeholder="Trial balance checked, bank reconciled..."></textarea>
+          </div>
+          <button class="btn btn-danger" onclick="return confirm('Lock this accounting period? Backdated postings inside it will be blocked.')">
+            <i class="bi bi-lock me-1"></i>Lock Period
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-8">
+    <div class="alert alert-warning py-2 small">
+      <i class="bi bi-exclamation-triangle me-1"></i>
+      Lock a period only after GL posting control, accounting reconciliation, cash/bank checks and trial balance review are complete.
+    </div>
+    <div class="card">
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead class="table-light">
+            <tr>
+              <th class="ps-3">Period</th>
+              <th>Range</th>
+              <th>Locked By</th>
+              <th>Notes</th>
+              <th class="pe-3">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for p in periods %}
+            <tr>
+              <td class="ps-3 fw-semibold">{{ p.period_name }}</td>
+              <td>{{ p.start_date | date_fmt }} - {{ p.end_date | date_fmt }}</td>
+              <td>{{ p.locked_by or '-' }}{% if p.locked_at %}<div class="text-muted small">{{ p.locked_at | date_fmt }}</div>{% endif %}</td>
+              <td class="small text-muted">{{ p.notes or '-' }}</td>
+              <td class="pe-3">
+                <span class="badge {% if p.status=='LOCKED' %}bg-danger{% else %}bg-secondary{% endif %}">{{ p.status }}</span>
+                {% if p.status=='LOCKED' and session.role=='admin' %}
+                <form method="post" action="{{ url_for('accounting_period_unlock', id=p.id) }}" class="d-inline ms-1" onsubmit="return confirm('Unlock this accounting period?')">
+                  <button class="btn btn-sm btn-outline-warning">Unlock</button>
+                </form>
+                {% endif %}
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" class="text-center text-muted py-4">No accounting periods locked yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -274,6 +274,89 @@
 
 {% block scripts %}
 <script>
+const collectionDraftKey = 'collectionDraft:' + {{ (group_id|string)|tojson }} + ':' + {{ (cdate|string)|tojson }};
+const collectionQueueKey = 'offlineCollectionQueue:v1';
+let collectionSubmitted = false;
+
+function getCollectionQueue() {
+  try { return JSON.parse(localStorage.getItem(collectionQueueKey) || '[]'); }
+  catch (e) { return []; }
+}
+
+function setCollectionQueue(queue) {
+  localStorage.setItem(collectionQueueKey, JSON.stringify(queue));
+}
+
+function queueCollectionForm(form) {
+  const fd = new FormData(form);
+  const meta = document.querySelector('meta[name="csrf-token"]');
+  if (meta && !fd.has('csrf_token')) fd.append('csrf_token', meta.getAttribute('content'));
+  const payload = Array.from(fd.entries());
+  const queue = getCollectionQueue();
+  queue.push({
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2),
+    url: form.getAttribute('action') || window.location.pathname,
+    createdAt: new Date().toISOString(),
+    groupId: fd.get('group_id'),
+    cdate: fd.get('cdate'),
+    payload: payload
+  });
+  setCollectionQueue(queue);
+  localStorage.removeItem(collectionDraftKey);
+}
+
+async function syncQueuedCollections(showToast) {
+  if (!navigator.onLine) return;
+  let queue = getCollectionQueue();
+  if (!queue.length) return;
+  const remaining = [];
+  for (const item of queue) {
+    try {
+      const body = new URLSearchParams();
+      item.payload.forEach(([k, v]) => body.append(k, v));
+      const csrf = body.get('csrf_token') || (document.querySelector('meta[name="csrf-token"]') || {}).content;
+      const res = await fetch(item.url || '/collection', {
+        method: 'POST',
+        body: body,
+        credentials: 'same-origin',
+        headers: csrf ? {'X-CSRFToken': csrf} : {}
+      });
+      if (!res.ok || (res.url && res.url.indexOf('/login') !== -1)) remaining.push(item);
+    } catch (e) {
+      remaining.push(item);
+    }
+  }
+  setCollectionQueue(remaining);
+  if (showToast && queue.length !== remaining.length) {
+    alert((queue.length - remaining.length) + ' offline collection batch(es) synced successfully.');
+    if (!remaining.length) window.location.reload();
+  }
+}
+
+function saveCollectionDraft() {
+  const draft = {};
+  document.querySelectorAll('.collect-input').forEach(inp => {
+    if (inp.name) draft[inp.name] = inp.value || '';
+  });
+  localStorage.setItem(collectionDraftKey, JSON.stringify(draft));
+}
+
+function loadCollectionDraft() {
+  try {
+    const raw = localStorage.getItem(collectionDraftKey);
+    if (!raw) return;
+    const draft = JSON.parse(raw);
+    Object.entries(draft).forEach(([name, value]) => {
+      const inp = document.querySelector('[name="' + name + '"]');
+      if (inp && value !== '') inp.value = value;
+    });
+    document.querySelectorAll('.card-sync').forEach(ci => {
+      const ti = document.querySelector('[name="' + ci.dataset.link + '"]');
+      if (ti) ci.value = ti.value;
+    });
+  } catch (e) {}
+}
+
 function recalcTotals() {
   let loan = 0, sec = 0;
   const rowTotals = {};
@@ -298,7 +381,7 @@ function recalcTotals() {
 }
 
 document.querySelectorAll('.collect-input').forEach(inp => {
-  inp.addEventListener('input', recalcTotals);
+  inp.addEventListener('input', function(){ recalcTotals(); saveCollectionDraft(); });
   inp.addEventListener('focus', function(){ this.select(); });
 });
 
@@ -317,7 +400,7 @@ document.querySelectorAll('.collect-input').forEach((inp, idx, all) => {
 document.querySelectorAll('.card-sync').forEach(ci => {
   ci.addEventListener('input', function() {
     const ti = document.querySelector('[name="' + this.dataset.link + '"]');
-    if (ti) { ti.value = this.value; recalcTotals(); }
+    if (ti) { ti.value = this.value; recalcTotals(); saveCollectionDraft(); }
   });
   ci.addEventListener('focus', function() { this.select(); });
 });
@@ -338,18 +421,31 @@ function toggleView() {
 }
 
 if (document.getElementById('collectionForm')) {
+  loadCollectionDraft();
   recalcTotals();
-  document.getElementById('collectionForm').addEventListener('submit', function() {
+  document.getElementById('collectionForm').addEventListener('submit', function(e) {
+    if (!navigator.onLine) {
+      e.preventDefault();
+      queueCollectionForm(this);
+      collectionSubmitted = true;
+      alert('No internet connection. This collection has been saved offline and will sync automatically when online.');
+      return;
+    }
+    collectionSubmitted = true;
+    localStorage.removeItem(collectionDraftKey);
     document.querySelectorAll('#collectionForm button[type="submit"]').forEach(b => {
       b.disabled = true;
       b.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Saving...';
     });
   });
+  window.addEventListener('beforeunload', function(){ if (!collectionSubmitted) saveCollectionDraft(); });
   if (localStorage.getItem('collView') === 'card') {
     document.body.classList.add('card-mode');
     const btn = document.getElementById('viewToggle');
     if (btn) btn.innerHTML = '<i class="bi bi-table me-1"></i>Table View';
   }
+  syncQueuedCollections(false);
+  window.addEventListener('online', function(){ syncQueuedCollections(true); });
 }
 </script>
 {% endblock %}

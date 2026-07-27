@@ -1,12 +1,55 @@
-from app import app, row, rows, scalar, execute, insert, get_db, log_action, login_required, admin_required, get_company_settings
+from app import app, row, rows, scalar, execute, insert, get_db, log_action, login_required, admin_required, get_company_settings, request_or_consume_approval
 from config import Config
 from flask import render_template, request, redirect, url_for, session, flash
 from werkzeug.security import generate_password_hash
 from datetime import datetime
 from validators import validate_password_strength, ValidationError
 import os
+import secrets
 
 VALID_ROLES = {'admin', 'manager', 'accountant', 'cashier', 'officer', 'staff'}
+ROLE_LABELS = {
+    'staff': 'Staff',
+    'officer': 'Program Officer',
+    'cashier': 'Cashier / Teller',
+    'accountant': 'Accountant',
+    'manager': 'Branch Manager',
+    'admin': 'Administrator',
+}
+ROLE_DESCRIPTIONS = {
+    'staff': 'Read-only/back-office support access where permitted.',
+    'officer': 'Field user linked to one loan officer; can work assigned groups and collections.',
+    'cashier': 'Office cash user for receipts, withdrawals, and cash consolidation support.',
+    'accountant': 'Finance user for journals, GL reports, reconciliations, and posting controls.',
+    'manager': 'Branch control user for approvals, overrides, reports, and operational review.',
+    'admin': 'System owner with user management, setup, imports, backups, and all privileges.',
+}
+SENSITIVE_ROLES = {'admin', 'manager', 'accountant'}
+ROLE_PERMISSIONS = {
+    'staff': ['View permitted member and report screens'],
+    'officer': ['View assigned groups', 'Register field collections', 'View assigned member history'],
+    'cashier': ['Record office cash receipts', 'Record savings transactions', 'Support cash consolidation'],
+    'accountant': ['Post manual journals after approval', 'Reverse journals after approval', 'Run GL reports', 'Lock accounting periods'],
+    'manager': ['Approve loans and sensitive actions', 'Open/close working day', 'Review operational controls', 'Override group qualification where allowed'],
+    'admin': ['Manage users and roles after approval', 'Configure company/profile', 'Run imports after approval', 'Back up database', 'Unlock accounting periods'],
+}
+
+
+def _active_admin_count(exclude_id=None):
+    if exclude_id:
+        return int(scalar("SELECT COUNT(*) FROM users WHERE role='admin' AND is_active=1 AND id<>?", (exclude_id,)) or 0)
+    return int(scalar("SELECT COUNT(*) FROM users WHERE role='admin' AND is_active=1") or 0)
+
+
+def _user_form_context(u, officers, companies=None):
+    return {
+        'u': u,
+        'officers': officers,
+        'companies': companies or rows("SELECT id, company_code, company_name FROM companies WHERE is_active=1 ORDER BY company_name"),
+        'role_labels': ROLE_LABELS,
+        'role_descriptions': ROLE_DESCRIPTIONS,
+        'sensitive_roles': SENSITIVE_ROLES,
+    }
 
 
 def _validate_user_role(role, officer_id=None):
@@ -17,12 +60,17 @@ def _validate_user_role(role, officer_id=None):
     return None
 
 
+def _temporary_password():
+    """Generate a strong password suitable for one-time account recovery."""
+    return f"Tmp-{secrets.token_urlsafe(9)}-A1"
+
+
 @app.route('/admin/company', methods=['GET', 'POST'])
 @login_required
 @admin_required
 def admin_company():
     if request.method == 'POST':
-        existing = row("SELECT TOP 1 id FROM company_settings ORDER BY id")
+        existing = row("SELECT TOP 1 id FROM company_settings WHERE ISNULL(company_id,1)=? ORDER BY id", (session.get('company_id') or 1,))
         values = (
             request.form.get('company_name', '').strip() or 'MicroFinance',
             request.form.get('short_name', '').strip() or 'MFI',
@@ -30,25 +78,57 @@ def admin_company():
             request.form.get('address', '').strip() or None,
             request.form.get('phone', '').strip() or None,
             request.form.get('email', '').strip() or None,
+            request.form.get('logo_file', '').strip() or None,
             request.form.get('report_footer', '').strip() or None,
         )
         if existing:
             execute("""
                 UPDATE company_settings
                 SET company_name=?, short_name=?, license_no=?, address=?,
-                    phone=?, email=?, report_footer=?, updated_at=GETDATE()
+                    phone=?, email=?, logo_file=?, report_footer=?, updated_at=GETDATE()
                 WHERE id=?
             """, values + (existing['id'],))
         else:
             insert("""
                 INSERT INTO company_settings
-                  (company_name,short_name,license_no,address,phone,email,report_footer)
-                VALUES(?,?,?,?,?,?,?)
+                  (company_name,short_name,license_no,address,phone,email,logo_file,report_footer)
+                VALUES(?,?,?,?,?,?,?,?)
             """, values)
         log_action('company_settings', values[0])
         flash('Company profile updated.', 'success')
         return redirect(url_for('admin_company'))
     return render_template('admin_company.html', company_settings=get_company_settings())
+
+
+@app.route('/admin/companies', methods=['GET', 'POST'])
+@login_required
+@admin_required
+def admin_companies():
+    if request.method == 'POST':
+        code = request.form.get('company_code', '').strip().lower()
+        name = request.form.get('company_name', '').strip()
+        if not code or not name:
+            flash('Company code and name are required.', 'danger')
+            return redirect(url_for('admin_companies'))
+        if row("SELECT id FROM companies WHERE company_code=?", (code,)):
+            flash('Company code already exists.', 'danger')
+            return redirect(url_for('admin_companies'))
+        insert("INSERT INTO companies(company_code,company_name,database_name,is_active) VALUES(?,?,DB_NAME(),1)", (code, name))
+        log_action('company_create', f'{code}: {name}')
+        flash('Company tenant created.', 'success')
+        return redirect(url_for('admin_companies'))
+    data = rows("SELECT * FROM companies ORDER BY company_name")
+    return render_template('admin_companies.html', companies=data)
+
+
+@app.route('/admin/roles')
+@login_required
+@admin_required
+def admin_roles():
+    return render_template('admin_roles.html', role_labels=ROLE_LABELS,
+                           role_descriptions=ROLE_DESCRIPTIONS,
+                           role_permissions=ROLE_PERMISSIONS,
+                           sensitive_roles=SENSITIVE_ROLES)
 
 
 @app.route('/admin/users')
@@ -57,12 +137,13 @@ def admin_company():
 def admin_users():
     data = rows("""
         SELECT u.id, u.username, u.full_name, u.role, u.is_active, u.created_at,
-               po.name AS officer_name
+               po.name AS officer_name, c.company_name
         FROM users u
         LEFT JOIN program_officers po ON po.id=u.officer_id
-        ORDER BY u.username
+        LEFT JOIN companies c ON c.id=ISNULL(u.company_id,1)
+        ORDER BY c.company_name, u.username
     """)
-    return render_template('admin_users.html', users=data)
+    return render_template('admin_users.html', users=data, role_labels=ROLE_LABELS, role_descriptions=ROLE_DESCRIPTIONS)
 
 
 @app.route('/admin/users/new', methods=['GET', 'POST'])
@@ -75,20 +156,29 @@ def admin_user_new():
             validate_password_strength(request.form.get('password', ''))
         except ValidationError as e:
             flash(e.message, 'danger')
-            return render_template('admin_user_form.html', u=None, officers=officers)
+            return render_template('admin_user_form.html', **_user_form_context(None, officers))
         role = request.form['role']
         oid = request.form.get('officer_id') or None
+        company_id = int(request.form.get('company_id') or session.get('company_id') or 1)
         role_err = _validate_user_role(role, oid)
         if role_err:
             flash(role_err, 'danger')
-            return render_template('admin_user_form.html', u=None, officers=officers)
+            return render_template('admin_user_form.html', **_user_form_context(None, officers))
+        username = request.form['username'].strip()
+        full_name = request.form.get('full_name', '')
+        if role in SENSITIVE_ROLES:
+            payload = {'username': username, 'full_name': full_name, 'role': role, 'officer_id': oid, 'company_id': company_id}
+            if not request_or_consume_approval('USER_CREATE_SENSITIVE', 'user', 0,
+                                               f'Create {username} as {ROLE_LABELS.get(role, role)}', payload):
+                return redirect(url_for('admin_users'))
         pw  = generate_password_hash(request.form['password'])
-        insert("INSERT INTO users(username,password_hash,full_name,role,officer_id) VALUES(?,?,?,?,?)",
-               (request.form['username'], pw, request.form.get('full_name', ''),
+        insert("INSERT INTO users(company_id,username,password_hash,full_name,role,officer_id) VALUES(?,?,?,?,?,?)",
+               (company_id, username, pw, full_name,
                 role, oid))
+        log_action('user_create', f'{username} created as {role} by {session.get("username", "?")}')
         flash('User created.', 'success')
         return redirect(url_for('admin_users'))
-    return render_template('admin_user_form.html', u=None, officers=officers)
+    return render_template('admin_user_form.html', **_user_form_context(None, officers))
 
 
 @app.route('/admin/users/<int:id>/edit', methods=['GET', 'POST'])
@@ -100,29 +190,86 @@ def admin_user_edit(id):
     if not u: return redirect(url_for('admin_users'))
     if request.method == 'POST':
         oid       = request.form.get('officer_id') or None
+        company_id = int(request.form.get('company_id') or u.get('company_id') or 1)
         role      = request.form['role']
         role_err = _validate_user_role(role, oid)
         if role_err:
             flash(role_err, 'danger')
-            return render_template('admin_user_form.html', u=u, officers=officers)
+            return render_template('admin_user_form.html', **_user_form_context(u, officers))
         is_active = int(request.form.get('is_active', 1))
+        old_role = u['role']
+        old_active = int(u['is_active'] or 0)
+        if old_role == 'admin' and (role != 'admin' or not is_active) and _active_admin_count(exclude_id=id) == 0:
+            flash('This is the last active administrator. Create another active admin before demoting or disabling this user.', 'danger')
+            return render_template('admin_user_form.html', **_user_form_context(u, officers))
+        sensitive_change = (old_role != role) or (old_active != is_active)
+        if sensitive_change:
+            payload = {
+                'user_id': id,
+                'username': request.form['username'].strip(),
+                'old_role': old_role,
+                'new_role': role,
+                'old_active': old_active,
+                'new_active': is_active,
+                'officer_id': oid,
+                'company_id': company_id,
+            }
+            if not request_or_consume_approval('USER_ROLE_CHANGE', 'user', id,
+                                               f'Change {u["username"]}: {old_role} -> {role}', payload):
+                return redirect(url_for('admin_users'))
         if request.form.get('password'):
             try:
                 validate_password_strength(request.form['password'])
             except ValidationError as e:
                 flash(e.message, 'danger')
-                return render_template('admin_user_form.html', u=u, officers=officers)
+                return render_template('admin_user_form.html', **_user_form_context(u, officers))
             ph = generate_password_hash(request.form['password'])
-            execute("UPDATE users SET username=?,password_hash=?,full_name=?,role=?,is_active=?,officer_id=? WHERE id=?",
+            execute("""UPDATE users
+                       SET username=?,password_hash=?,full_name=?,role=?,is_active=?,
+                           officer_id=?,company_id=?,force_password_change=1,password_changed_at=NULL
+                       WHERE id=?""",
                     (request.form['username'], ph, request.form.get('full_name', ''),
-                     role, is_active, oid, id))
+                     role, is_active, oid, company_id, id))
         else:
-            execute("UPDATE users SET username=?,full_name=?,role=?,is_active=?,officer_id=? WHERE id=?",
+            execute("UPDATE users SET username=?,full_name=?,role=?,is_active=?,officer_id=?,company_id=? WHERE id=?",
                     (request.form['username'], request.form.get('full_name', ''),
-                     role, is_active, oid, id))
+                     role, is_active, oid, company_id, id))
+        if old_role != role:
+            log_action('user_role_change', f'{u["username"]}: {old_role} -> {role} by {session.get("username", "?")}')
+        if old_active != is_active:
+            log_action('user_status_change', f'{u["username"]}: {"active" if old_active else "inactive"} -> {"active" if is_active else "inactive"}')
+        if old_role == role and old_active == is_active:
+            log_action('user_update', f'{u["username"]} updated by {session.get("username", "?")}')
         flash('User updated.', 'success')
         return redirect(url_for('admin_users'))
-    return render_template('admin_user_form.html', u=u, officers=officers)
+    return render_template('admin_user_form.html', **_user_form_context(u, officers))
+
+
+@app.route('/admin/users/<int:id>/reset-password', methods=['POST'])
+@login_required
+@admin_required
+def admin_user_reset_password(id):
+    user = row("SELECT id, username, full_name, is_active FROM users WHERE id=?", (id,))
+    if not user:
+        flash('User account not found.', 'danger')
+        return redirect(url_for('admin_users'))
+
+    temporary_password = _temporary_password()
+    execute("""
+        UPDATE users
+        SET password_hash=?, force_password_change=1, password_changed_at=NULL
+        WHERE id=?
+    """, (generate_password_hash(temporary_password), id))
+    log_action('reset_user_password', f"Password reset for {user['username']}")
+
+    response = app.make_response(render_template(
+        'admin_password_reset.html',
+        user=user,
+        temporary_password=temporary_password,
+    ))
+    response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, private'
+    response.headers['Pragma'] = 'no-cache'
+    return response
 
 
 @app.route('/admin/audit')

@@ -9,6 +9,11 @@
 {% endblock %}
 
 {% block content %}
+<div class="alert alert-info py-2 small">
+  <i class="bi bi-info-circle me-1"></i>
+  Administrators may promote or demote users, including assigning higher privileges. The system keeps an audit trail and blocks disabling or demoting the last active administrator.
+</div>
+
 <div class="card">
   <div class="card-body p-0">
     <table class="table table-hover mb-0">
@@ -18,6 +23,7 @@
           <th>Username</th>
           <th>Full Name</th>
           <th>Role</th>
+          <th>Company</th>
           <th>Assigned Officer</th>
           <th>Created</th>
           <th class="pe-3">Status</th>
@@ -37,10 +43,11 @@
               {% elif u.role=='accountant' %}bg-info text-dark
               {% elif u.role=='cashier' %}bg-success
               {% else %}bg-secondary{% endif %}">
-              {{ {'admin':'Administrator','manager':'Branch Manager','accountant':'Accountant','cashier':'Cashier / Teller','officer':'Program Officer'}.get(u.role, u.role) }}
+              {{ role_labels.get(u.role, u.role) }}
             </span>
           </td>
-          <td>{{ u.officer_name or '—' }}</td>
+          <td>{{ u.company_name or 'Default' }}</td>
+          <td>{{ u.officer_name or '-' }}</td>
           <td>{{ u.created_at | date_fmt }}</td>
           <td class="pe-3">
             <span class="badge {% if u.is_active %}bg-success{% else %}bg-secondary{% endif %}">
@@ -48,9 +55,18 @@
             </span>
           </td>
           <td class="pe-3">
-            <a href="{{ url_for('admin_user_edit', id=u.id) }}" class="btn btn-sm btn-outline-secondary">
-              <i class="bi bi-pencil"></i> Edit
-            </a>
+            <div class="d-flex gap-1">
+              <a href="{{ url_for('admin_user_edit', id=u.id) }}" class="btn btn-sm btn-outline-secondary">
+                <i class="bi bi-pencil"></i> Edit
+              </a>
+              <form method="post" action="{{ url_for('admin_user_reset_password', id=u.id) }}"
+                    onsubmit="return confirm('Reset the password for {{ u.username }}?')">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-sm btn-outline-warning" title="Issue temporary password">
+                  <i class="bi bi-key"></i> Reset
+                </button>
+              </form>
+            </div>
           </td>
         </tr>
         {% endfor %}

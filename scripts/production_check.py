@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pyodbc
@@ -16,7 +17,7 @@ REQUIRED_TABLES = [
     "users", "members", "groups", "loan_accounts", "loan_schedule",
     "loan_transactions", "savings_accounts", "savings_transactions",
     "journal_entries", "journal_lines", "audit_log", "working_days",
-    "collection_batches", "cash_consolidations"
+    "collection_batches", "cash_consolidations", "import_batches", "approval_requests", "accounting_periods"
 ]
 
 
@@ -52,6 +53,12 @@ def main() -> int:
     else:
         backup_error = ""
     failures += not check("backup folder writable", backup_ok, backup_error)
+    backups = sorted(backup_dir.glob("*.bak"), key=lambda p: p.stat().st_mtime, reverse=True)
+    latest_backup_age = None
+    if backups:
+        latest_backup_age = datetime.now() - datetime.fromtimestamp(backups[0].stat().st_mtime)
+    failures += not check("recent backup", bool(backups) and latest_backup_age <= timedelta(days=7),
+                          "create a backup if older than 7 days")
 
     try:
         conn = pyodbc.connect(Config.DB_CONNECTION_STRING, timeout=10)
@@ -64,6 +71,10 @@ def main() -> int:
             failures += not check(f"table {table}", cur.fetchone()[0] == 1)
         cur.execute("SELECT COUNT(*) FROM users WHERE is_active=1")
         failures += not check("active users", cur.fetchone()[0] > 0)
+        cur.execute("SELECT COUNT(*) FROM users WHERE role='admin' AND is_active=1")
+        failures += not check("active administrator", cur.fetchone()[0] >= 1, "at least one active admin is required")
+        cur.execute("SELECT COUNT(*) FROM users WHERE role='admin' AND is_active=1 AND force_password_change=0")
+        failures += not check("usable administrator", cur.fetchone()[0] >= 1, "admin must not be stuck on forced password reset")
         cur.execute("SELECT username, password_hash FROM users WHERE is_active=1")
         default_users = [r[0] for r in cur.fetchall() if check_password_hash(r[1], "admin123")]
         failures += not check("no default admin123 passwords", not default_users,
@@ -77,6 +88,39 @@ def main() -> int:
             failures += not check("password-change columns", False, "run app once to apply migrations")
         cur.execute("SELECT COUNT(*) FROM gl_accounts WHERE is_active=1")
         failures += not check("chart of accounts", cur.fetchone()[0] >= 6)
+        cur.execute("""
+            SELECT COUNT(*)
+            FROM loan_transactions lt
+            WHERE lt.trans_date >= DATEADD(day,-7,CAST(GETDATE() AS DATE))
+              AND NOT EXISTS (
+                  SELECT 1 FROM journal_entries je
+                  WHERE je.reference LIKE CONCAT('LN', lt.loan_id, '%')
+                    AND je.entry_date=lt.trans_date
+              )
+        """)
+        failures += not check("recent loan GL postings", cur.fetchone()[0] == 0,
+                              "open Finance > GL Posting Control")
+        cur.execute("""
+            SELECT ABS(
+                (SELECT ISNULL(SUM(sa.balance),0)
+                 FROM savings_accounts sa JOIN programs p ON p.id=sa.program_id
+                 WHERE sa.status=1 AND p.type='SECURITY')
+                -
+                (SELECT ISNULL(SUM(jl.credit-jl.debit),0)
+                 FROM journal_lines jl
+                 JOIN journal_entries je ON je.id=jl.entry_id
+                 JOIN gl_accounts a ON a.id=jl.account_id
+                 WHERE a.code='2002')
+            )
+        """)
+        failures += not check("security deposit GL agrees", float(cur.fetchone()[0] or 0) < 0.01,
+                              "review Accounting Reconciliation")
+        cur.execute("SELECT COUNT(*) FROM approval_requests WHERE status='PENDING'")
+        failures += not check("pending approvals", cur.fetchone()[0] == 0,
+                              "open Controls > Approval Center")
+        cur.execute("SELECT COUNT(*) FROM accounting_periods WHERE status='LOCKED'")
+        check("locked accounting periods", cur.fetchone()[0] >= 0,
+              "use Finance > Period Locks after monthly close")
         conn.close()
     except Exception as e:
         failures += 1

@@ -2,8 +2,46 @@
 {% block title %}Dashboard{% endblock %}
 {% block page_title %}Dashboard{% endblock %}
 
+{% block head %}
+<style>
+  .dashboard-brand-band {
+    background: #fff;
+    border-radius: 10px;
+    box-shadow: 0 1px 6px rgba(0,0,0,.07);
+    padding: .95rem 1.15rem;
+    display: flex;
+    align-items: center;
+    gap: .9rem;
+    margin-bottom: 1rem;
+  }
+  .dashboard-brand-logo {
+    width: 76px;
+    height: 76px;
+    object-fit: contain;
+    border-radius: 12px;
+    background: #f8fafc;
+    border: 1px solid #e5e7eb;
+    padding: 4px;
+  }
+  .dashboard-brand-name { font-size: 1.25rem; font-weight: 800; color: #18242c; line-height: 1.1; }
+  .dashboard-brand-sub { color: #6b7280; font-size: .86rem; margin-top: .2rem; }
+  @media (max-width: 575px) {
+    .dashboard-brand-logo { width: 58px; height: 58px; }
+    .dashboard-brand-name { font-size: 1.05rem; }
+  }
+</style>
+{% endblock %}
+
 {% block content %}
 
+{% set dashboard_logo = company.logo_file if company and company.logo_file else 'img/bliss-one-logo-primary.png' %}
+<div class="dashboard-brand-band">
+  <img class="dashboard-brand-logo" src="{{ url_for('static', filename=dashboard_logo) }}" alt="{{ company.short_name if company else 'Bliss One' }} logo">
+  <div>
+    <div class="dashboard-brand-name">{{ company.company_name if company else 'Bliss One FNGO' }}</div>
+    <div class="dashboard-brand-sub">{{ company.address or 'Microfinance operations dashboard' if company else 'Microfinance operations dashboard' }}</div>
+  </div>
+</div>
 
 {% if officer_unlinked %}
 <div class="alert alert-danger">
@@ -50,6 +88,21 @@
     <span>Profit: <strong class="{% if owner_profit.profit >= 0 %}text-primary{% else %}text-danger{% endif %}">{{ owner_profit.profit | currency }}</strong></span>
     <a href="{{ url_for('report_daily_profit', date=owner_profit.date) }}" class="btn btn-sm btn-outline-primary ms-auto no-print">
       View Details
+    </a>
+  </div>
+  <div class="border-top px-3 py-2 small d-flex flex-wrap gap-3 align-items-center">
+    <span class="fw-semibold text-muted">Control Health</span>
+    <a href="{{ url_for('approval_requests') }}" class="text-decoration-none">
+      Approvals: <strong class="{% if owner_profit.pending_approvals %}text-danger{% else %}text-success{% endif %}">{{ owner_profit.pending_approvals }}</strong>
+    </a>
+    <a href="{{ url_for('gl_posting_control', **{'from': owner_profit.date, 'to': owner_profit.date}) }}" class="text-decoration-none">
+      Missing GL: <strong class="{% if owner_profit.gl_missing_today %}text-danger{% else %}text-success{% endif %}">{{ owner_profit.gl_missing_today }}</strong>
+    </a>
+    <a href="{{ url_for('cash_consolidation', date=owner_profit.date) }}" class="text-decoration-none">
+      Cashup: <strong class="{% if owner_profit.cashup_done %}text-success{% else %}text-warning{% endif %}">{{ 'Done' if owner_profit.cashup_done else 'Pending' }}</strong>
+    </a>
+    <a href="{{ url_for('report_sustainability') }}" class="text-decoration-none">
+      PAR30: <strong class="{% if owner_profit.par30_pct > 10 %}text-danger{% elif owner_profit.par30_pct > 5 %}text-warning{% else %}text-success{% endif %}">{{ owner_profit.par30_pct }}%</strong>
     </a>
   </div>
 </div>

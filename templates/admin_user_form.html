@@ -4,7 +4,7 @@
 
 {% block content %}
 <div class="row">
-  <div class="col-md-5">
+  <div class="col-lg-5 col-md-7">
     <div class="card">
       <div class="card-body">
         <form method="post">
@@ -17,6 +17,17 @@
           <div class="mb-3">
             <label class="form-label fw-semibold">Full Name</label>
             <input name="full_name" type="text" class="form-control" value="{{ u.full_name if u else '' }}">
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Company Tenant</label>
+            <select name="company_id" class="form-select">
+              {% for c in companies %}
+              <option value="{{ c.id }}" {% if (u and (u.company_id or 1)==c.id) or (not u and current_company_id==c.id) %}selected{% endif %}>
+                {{ c.company_name }} ({{ c.company_code }})
+              </option>
+              {% endfor %}
+            </select>
+            <div class="form-text">Controls which company data this user works with.</div>
           </div>
           <div class="mb-3">
             <label class="form-label fw-semibold">
@@ -34,6 +45,11 @@
               <option value="manager" {% if u and u.role=='manager' %}selected{% endif %}>Branch Manager</option>
               <option value="admin" {% if u and u.role=='admin' %}selected{% endif %}>Administrator</option>
             </select>
+            <div class="form-text" id="roleHelp"></div>
+            <div class="alert alert-warning py-2 small mt-2 mb-0" id="privilegeNotice" style="display:none;">
+              <i class="bi bi-exclamation-triangle me-1"></i>
+              This role has sensitive privileges. Assign it only to trusted staff and review the audit log after changes.
+            </div>
           </div>
           <div class="mb-3" id="officerField">
             <label class="form-label fw-semibold">Program Officer <span class="text-danger">*</span></label>
@@ -67,14 +83,39 @@
       </div>
     </div>
   </div>
+  <div class="col-lg-5 col-md-7 mt-3 mt-md-0">
+    <div class="card">
+      <div class="card-header bg-white fw-semibold py-3">
+        <i class="bi bi-shield-lock me-1"></i>Role Guide
+      </div>
+      <div class="card-body small">
+        {% for key, label in role_labels.items() %}
+        <div class="mb-2">
+          <span class="badge {% if key in sensitive_roles %}bg-warning text-dark{% else %}bg-light text-dark border{% endif %}">{{ label }}</span>
+          <div class="text-muted mt-1">{{ role_descriptions[key] }}</div>
+        </div>
+        {% endfor %}
+        <div class="alert alert-info py-2 mb-0">
+          Only an Administrator can create users, promote users, demote users, reset passwords, import data, and run backups.
+        </div>
+      </div>
+    </div>
+  </div>
 </div>
 
 {% block scripts %}
 <script>
+const ROLE_HELP = {{ role_descriptions|tojson }};
+const SENSITIVE_ROLES = {{ sensitive_roles|list|tojson }};
+
 function toggleOfficerField() {
   const role  = document.getElementById('roleSelect').value;
   const field = document.getElementById('officerField');
   const sel   = document.getElementById('officerSelect');
+  const help  = document.getElementById('roleHelp');
+  const notice = document.getElementById('privilegeNotice');
+  help.textContent = ROLE_HELP[role] || '';
+  notice.style.display = SENSITIVE_ROLES.includes(role) ? 'block' : 'none';
   if (role === 'officer') {
     field.style.display = 'block';
     sel.required = true;

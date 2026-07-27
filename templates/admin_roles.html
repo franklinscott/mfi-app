@@ -1,0 +1,47 @@
+{% extends 'base.html' %}
+{% block title %}Role Matrix{% endblock %}
+{% block page_title %}Role & Permission Matrix{% endblock %}
+
+{% block content %}
+<div class="alert alert-warning py-2 small">
+  Sensitive access changes require maker-checker approval. The maker cannot approve their own request; admin/manager/accountant creation or promotion must be approved before it takes effect.
+</div>
+
+<div class="card">
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover mb-0 align-middle">
+        <thead class="table-light">
+          <tr>
+            <th class="ps-3">Role</th>
+            <th>Description</th>
+            <th>Typical Permissions</th>
+            <th class="pe-3">Control</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for role, label in role_labels.items() %}
+          <tr>
+            <td class="ps-3 fw-semibold">
+              {{ label }}
+              {% if role in sensitive_roles %}<span class="badge bg-danger ms-1">Sensitive</span>{% endif %}
+            </td>
+            <td>{{ role_descriptions.get(role, '') }}</td>
+            <td>
+              <ul class="mb-0 ps-3 small">
+                {% for p in role_permissions.get(role, []) %}
+                <li>{{ p }}</li>
+                {% endfor %}
+              </ul>
+            </td>
+            <td class="pe-3 small text-muted">
+              {% if role in sensitive_roles %}Approval required for assignment or promotion{% else %}Admin assignment with audit trail{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

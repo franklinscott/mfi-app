@@ -1,0 +1,73 @@
+{% extends 'base.html' %}
+{% block title %}Approvals{% endblock %}
+{% block page_title %}Approval Center{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap gap-2 mb-3">
+  {% for key,label in [('PENDING','Pending'),('APPROVED','Approved'),('USED','Used'),('REJECTED','Rejected'),('','All')] %}
+  <a href="{{ url_for('approval_requests', status=key) }}"
+     class="btn btn-sm {% if status==key %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+    {{ label }}{% if key and counts.get(key) is not none %} <span class="badge bg-light text-dark">{{ counts.get(key) }}</span>{% endif %}
+  </a>
+  {% endfor %}
+</div>
+
+<div class="alert alert-info py-2 small">
+  <i class="bi bi-shield-check me-1"></i>
+  Maker-checker control: the person who requested a sensitive action cannot approve the same request.
+</div>
+
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead class="table-light">
+        <tr>
+          <th class="ps-3">#</th>
+          <th>Action</th>
+          <th>Summary</th>
+          <th>Requested</th>
+          <th>Reviewed</th>
+          <th>Status</th>
+          <th class="pe-3">Review</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in data %}
+        <tr>
+          <td class="ps-3">{{ r.id }}</td>
+          <td><span class="badge bg-light text-dark border">{{ r.action_type }}</span></td>
+          <td>
+            <div class="fw-semibold">{{ r.summary }}</div>
+            <div class="text-muted small">{{ r.target_type or '-' }} #{{ r.target_id or '-' }}</div>
+          </td>
+          <td class="small">{{ r.requested_by }}<br><span class="text-muted">{{ r.requested_at | date_fmt }}</span></td>
+          <td class="small">{{ r.reviewed_by or '-' }}{% if r.reviewed_at %}<br><span class="text-muted">{{ r.reviewed_at | date_fmt }}</span>{% endif %}</td>
+          <td>
+            <span class="badge {% if r.status=='PENDING' %}bg-warning text-dark{% elif r.status=='APPROVED' and not r.used_at %}bg-success{% elif r.status=='REJECTED' %}bg-danger{% else %}bg-secondary{% endif %}">
+              {% if r.status=='APPROVED' and r.used_at %}USED{% else %}{{ r.status }}{% endif %}
+            </span>
+          </td>
+          <td class="pe-3">
+            {% if r.status=='PENDING' %}
+            <form method="post" action="{{ url_for('approval_review', id=r.id) }}" class="d-flex gap-1">
+              <input name="review_note" class="form-control form-control-sm" placeholder="Note" style="min-width:120px">
+              <button name="action" value="approve" class="btn btn-sm btn-success" {% if r.requested_by==session.username %}disabled title="Cannot approve your own request"{% endif %}>Approve</button>
+              <button name="action" value="reject" class="btn btn-sm btn-outline-danger" {% if r.requested_by==session.username %}disabled{% endif %}>Reject</button>
+            </form>
+            {% elif r.status=='APPROVED' and not r.used_at %}
+              <span class="text-success small">Ready for maker to complete</span>
+            {% elif r.used_at %}
+              <span class="text-muted small">Used {{ r.used_at | date_fmt }}</span>
+            {% else %}
+              <span class="text-muted small">{{ r.review_note or '-' }}</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="text-center text-muted py-4">No approval requests found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

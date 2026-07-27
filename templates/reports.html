@@ -136,6 +136,18 @@
       </div>
     </a>
   </div>
+  {% if session.role in ('admin','manager','accountant') %}
+  <div class="col-md-4">
+    <a href="{{ url_for('controls_home') }}" class="text-decoration-none">
+      <div class="card h-100" style="border-left:4px solid #0f766e;">
+        <div class="card-body">
+          <h6 class="fw-bold"><i class="bi bi-shield-lock me-2" style="color:#0f766e"></i>Manager Control Pack</h6>
+          <p class="text-muted mb-0 small">Daily close checklist, approvals, cash consolidation, GL posting control, and exception checks.</p>
+        </div>
+      </div>
+    </a>
+  </div>
+  {% endif %}
 </div>
 
 <!-- Portfolio Quality & Risk -->

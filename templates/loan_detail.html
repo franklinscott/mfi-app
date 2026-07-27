@@ -11,6 +11,11 @@
 <button class="btn btn-sm btn-outline-info" data-bs-toggle="modal" data-bs-target="#adjustModal">
   <i class="bi bi-bank me-1"></i>Adjust Loan
 </button>
+{% if merge_candidates %}
+<button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#mergeModal">
+  <i class="bi bi-intersect me-1"></i>Merge Split Loans
+</button>
+{% endif %}
 <a href="{{ url_for('loan_reschedule', id=loan.id) }}" class="btn btn-sm btn-outline-warning">
   <i class="bi bi-calendar2-range me-1"></i>Reschedule
 </a>
@@ -163,6 +168,68 @@
     </table>
   </div>
 </div>
+
+<!-- Merge Split Loans Modal -->
+{% if loan.status == 1 and session.role in ('admin','manager') and merge_candidates %}
+<div class="modal fade" id="mergeModal" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <form method="post" action="{{ url_for('loan_merge', id=loan.id) }}">
+      <div class="modal-content">
+        <div class="modal-header bg-primary text-white">
+          <h6 class="modal-title fw-semibold">
+            <i class="bi bi-intersect me-1"></i>Merge Split Loans into Loan #{{ loan.id }}
+          </h6>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <div class="alert alert-warning py-2 small">
+            Use this only for legacy Bliss loans that were split because the old system could not disburse more than 8,000.
+            The selected loans must belong to this same member. Transactions are moved to this master loan and the selected split loans are closed.
+          </div>
+          <div class="table-responsive">
+            <table class="table table-sm align-middle">
+              <thead class="table-light">
+                <tr>
+                  <th style="width:45px"></th>
+                  <th>Loan #</th>
+                  <th>Date</th>
+                  <th class="text-end">Amount</th>
+                  <th class="text-end">Installment</th>
+                  <th class="text-end">Outstanding</th>
+                  <th>Cheque</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for ml in merge_candidates %}
+                <tr>
+                  <td><input class="form-check-input" type="checkbox" name="merge_loan_ids" value="{{ ml.id }}"></td>
+                  <td>#{{ ml.id }}</td>
+                  <td>{{ ml.disbursed_date | date_fmt }}</td>
+                  <td class="text-end">{{ ml.disbursed_amount | currency }}</td>
+                  <td class="text-end">{{ ml.installment_amount | currency }} / {{ ml.total_installments }}</td>
+                  <td class="text-end">{{ ml.outstanding | currency }}</td>
+                  <td>{{ ml.cheque_number or '?' }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <div class="small text-muted">
+            After merge, the master schedule is recalculated as 20% flat interest over 24 weekly payments for group loans.
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary"
+                  onclick="return confirm('Merge the selected split loans into this master loan? Review first; this changes schedules.')">
+            <i class="bi bi-check-lg me-1"></i>Merge Selected Loans
+          </button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
 
 <!-- Adjust Loan Modal -->
 {% if loan.status == 1 and session.role in ('admin','manager') %}
