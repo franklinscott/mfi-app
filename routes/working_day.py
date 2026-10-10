@@ -1,4 +1,4 @@
-from app import app, row, rows, scalar, execute, insert, log_action, login_required, admin_required, manager_required, _apply_loan_repayment
+from app import app, row, rows, scalar, execute, insert, log_action, login_required, admin_required, manager_required, _apply_loan_repayment, cash_ops_required, LoanPaymentError, DatabaseError, mark_unit_of_work_failed, my_officer_id, can_access, deny_access
 from flask import render_template, request, redirect, url_for, session, flash
 from datetime import date, datetime, timedelta
 
@@ -277,9 +277,13 @@ def save_overdue_comment():
 
 @app.route('/working-day/overdue/save-all', methods=['POST'])
 @login_required
+@cash_ops_required
 def save_overdue_all():
     wd    = row("SELECT date FROM working_days WHERE status=1")
-    rdate = str(wd['date']) if wd else date.today().isoformat()
+    if not wd:
+        flash('No working day is open. Cannot record payments.', 'danger')
+        return redirect(url_for('overdue_report'))
+    rdate = str(wd['date'])
     paid  = 0
     for key, val in request.form.items():
         if key.startswith('pay_') and val:
@@ -289,9 +293,18 @@ def save_overdue_all():
                 continue
             if amt > 0:
                 lid  = int(key[4:])
+                if not can_access('loan', lid):
+                    mark_unit_of_work_failed(f'loan #{lid} is outside your portfolio')
+                    return deny_access('loan', lid)
                 loan = row("SELECT * FROM loan_accounts WHERE id=? AND status=1", (lid,))
                 if loan:
-                    _apply_loan_repayment(lid, loan, amt, rdate, 'Overdue payment — daily report')
+                    try:
+                        _apply_loan_repayment(lid, loan, amt, rdate, 'Overdue payment — daily report')
+                    except (LoanPaymentError, DatabaseError) as e:
+                        # All-or-nothing: none of this form's payments are kept.
+                        mark_unit_of_work_failed(e)
+                        flash(f'No payments were saved. Loan #{lid}: {e}', 'danger')
+                        return redirect(url_for('overdue_report'))
                     log_action('overdue_pay', f'Loan {lid}, Amount {amt}')
                     paid += 1
         elif key.startswith('comment_') and val is not None:
@@ -309,8 +322,10 @@ def save_overdue_all():
 def member_search():
     q       = request.args.get('q', '').strip()
     results = []
+    oid = my_officer_id()
+    scope_sql = ("AND (m.group_id IS NULL OR g.program_officer_id=?)") if oid else ""
     if q:
-        results = rows("""
+        results = rows(f"""
             SELECT m.id, m.passbook_no, m.name, m.national_id, m.status,
                    ISNULL(g.name, 'Individual') AS group_name,
                    CASE WHEN m.group_id IS NULL THEN 'individual' ELSE 'group' END AS member_type,
@@ -319,9 +334,10 @@ def member_search():
             FROM members m
             LEFT JOIN groups g ON g.id=m.group_id
             LEFT JOIN loan_accounts la ON la.member_id=m.id AND la.status=1
-            WHERE m.name LIKE ? OR CAST(m.passbook_no AS NVARCHAR) LIKE ? OR m.national_id LIKE ?
+            WHERE (m.name LIKE ? OR CAST(m.passbook_no AS NVARCHAR) LIKE ? OR m.national_id LIKE ?)
+              {scope_sql}
             ORDER BY m.name
-        """, (f'%{q}%', f'%{q}%', f'%{q}%'))
+        """, (f'%{q}%', f'%{q}%', f'%{q}%') + ((oid,) if oid else ()))
     return render_template('member_search.html', results=results, q=q)
 
 

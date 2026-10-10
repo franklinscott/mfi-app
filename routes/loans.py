@@ -2,11 +2,33 @@ from app import (app, row, rows, scalar, execute, insert, db_transaction,
                   _insert_c, _execute_c, log_action, login_required, admin_required,
                   manager_required, cash_ops_required, my_officer_id, add_months, _apply_loan_repayment,
                   request_or_consume_approval,
-                  _auto_post)
+                  _auto_post, LoanPaymentError, DatabaseError, mark_unit_of_work_failed,
+                  scoped, can_access, deny_access)
+from utils import money, loan_total_due, principal_remaining, settlement_split
 from flask import render_template, request, redirect, url_for, session, flash
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 import os, base64
+
+
+def _debit_savings_guarded(account_id, amount):
+    """Reduce a savings balance only if the funds are there, in ONE statement.
+
+    Prevents two simultaneous withdrawals from both passing a stale
+    "balance >= amount" check. Returns True when the debit happened.
+    """
+    n = execute("""
+        UPDATE savings_accounts SET balance = balance - ?
+        WHERE id=? AND status=1 AND balance >= ?
+    """, (money(amount), account_id, money(amount)))
+    return bool(n)
+
+
+def _valid_date(value):
+    try:
+        return datetime.strptime(str(value)[:10], '%Y-%m-%d').date()
+    except (TypeError, ValueError):
+        return None
 
 
 def _registration_wait_error(member, disbursed_date):
@@ -394,91 +416,6 @@ def loan_new():
         flash(f'Loan disbursed successfully. Group fund: {gf_weekly:,.2f}/week.', 'success')
         return redirect(url_for('loan_detail', id=lid))
 
-        lid = insert("""
-            INSERT INTO loan_accounts(member_id,group_id,program_id,cycle,
-              disbursed_amount,service_charge,interest_rate,disbursed_date,
-              installment_amount,total_installments,outstanding,purpose,
-              laf_number,cheque_number,grace_period,monthly_income,
-              disbursement_method,bank_entity_id)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-        """, (mid, mem['group_id'], request.form['program_id'], cycle,
-              amount, sc, rate, ddate, inst_amount, total, amount + sc, purpose,
-              laf_number, cheque_number, grace_period, monthly_income,
-              disb_method, bank_entity_id))
-
-        grp = row("SELECT meeting_day FROM groups WHERE id=?", (mem['group_id'],))
-        meeting_day = grp['meeting_day'] if grp else 1
-        start = datetime.strptime(ddate, '%Y-%m-%d').date()
-        days_ahead = (meeting_day - 1) - start.weekday()
-        if days_ahead <= 0:
-            days_ahead += 7
-        due = start + timedelta(days=days_ahead) + timedelta(weeks=1)
-
-        holiday_set = set(str(h['date'])[:10] for h in rows("SELECT date FROM holidays"))
-
-        def next_non_holiday(d):
-            while d.isoformat() in holiday_set:
-                d += timedelta(weeks=1)
-            return d
-
-        for i in range(1, total + 1):
-            inst     = inst_amount if i < total else round(total_repay - inst_amount * (total - 1), 2)
-            safe_due = next_non_holiday(due)
-            insert("INSERT INTO loan_schedule(loan_id,installment_no,due_date,installment_amount) VALUES(?,?,?,?)",
-                   (lid, i, safe_due.isoformat(), inst))
-            due = due + timedelta(weeks=1)
-
-        insert("INSERT INTO loan_transactions(loan_id,trans_date,debit,description,created_by) VALUES(?,?,?,?,?)",
-               (lid, ddate, amount, 'Loan Disbursement', session['username']))
-        # GL: disburse cash → debit loan receivable, credit cash
-        credit_gl = _disbursement_credit_gl(disb_method, bank_entity_id)
-        _auto_post('1101', credit_gl, amount, ddate, f'LN{lid}',
-                   f'Group loan disbursement — Loan #{lid}')
-        # Service charge is part of the repayment schedule, so GL income is
-        # recognized through repayments instead of upfront at disbursement.
-        recognize_charge_upfront = False
-        if recognize_charge_upfront and sc > 0:
-            _auto_post('1001', '4101', sc, ddate, f'LN{lid}',
-                       f'Service charge — Loan #{lid}')
-
-        # Security deposit is paid upfront before disbursement (10% cycle 1, 15% subsequent).
-        # No weekly security collection during the loan — ensure minimum_deposit stays 0.
-        if sec_prog:
-            sec_acct = row("SELECT id FROM savings_accounts WHERE member_id=? AND program_id=? AND status=1",
-                           (mid, sec_prog['id']))
-            if not sec_acct:
-                insert("INSERT INTO savings_accounts(member_id,program_id,opened_date,minimum_deposit) VALUES(?,?,?,?)",
-                       (mid, sec_prog['id'], ddate, 0))
-
-        photo_data = request.form.get('photo_data', '')
-        if photo_data.startswith('data:image/') and ',' in photo_data:
-            try:
-                header, encoded = photo_data.split(',', 1)
-                ext      = 'jpg' if 'jpeg' in header or 'jpg' in header else 'png'
-                filename = f'member_{mid}.{ext}'
-                photo_dir = os.path.join(app.root_path, 'static', 'member_photos')
-                os.makedirs(photo_dir, exist_ok=True)
-                with open(os.path.join(photo_dir, filename), 'wb') as f:
-                    f.write(base64.b64decode(encoded))
-                execute("UPDATE members SET photo=? WHERE id=?", (filename, mid))
-            except Exception:
-                flash('Loan saved, but photo could not be decoded. Please retake it from the member profile.', 'warning')
-
-        ins_rate   = float(request.form.get('insurance_rate') or 0)
-        ins_amount = round(amount * ins_rate / 100, 2)
-        if ins_amount > 0:
-            insert("INSERT INTO fee_transactions(member_id,loan_id,fee_type,amount,trans_date,created_by) VALUES(?,?,?,?,?,?)",
-                   (mid, lid, 'LOAN_INSURANCE', ins_amount, ddate, session['username']))
-            _auto_post('1001', '4105', ins_amount, ddate, f'LN{lid}',
-                       f'Insurance premium — Loan #{lid}')
-
-        gf_weekly = float(round(Decimal(str(inst_amount)) * Decimal('0.05'), 2))
-        execute("UPDATE loan_accounts SET group_fund_weekly=? WHERE id=?", (gf_weekly, lid))
-
-        log_action('disburse_loan', f'Member {mid}, Amount {amount}, Cycle {cycle}')
-        flash(f'Loan disbursed successfully. Group fund: {gf_weekly:,.2f}/week.', 'success')
-        return redirect(url_for('loan_detail', id=lid))
-
     return render_template('loan_form.html', members=members_list,
                            programs=loan_programs, member_id=member_id,
                            member_security=member_security,
@@ -731,6 +668,7 @@ def loan_approval_action(id):
 
 @app.route('/loans/<int:id>')
 @login_required
+@scoped('loan')
 def loan_detail(id):
     loan = row("""
         SELECT la.*, m.name AS member_name, m.passbook_no, m.national_id,
@@ -838,11 +776,19 @@ def loan_adjust(id):
                                        f'{label} offset {amount:,.2f} on Loan #{id}', payload):
         return redirect(url_for('loan_detail', id=id))
 
+    if not _debit_savings_guarded(acct['id'], amount):
+        mark_unit_of_work_failed('insufficient balance at posting time')
+        flash(f'Insufficient {label.lower()} balance - nothing was saved.', 'danger')
+        return redirect(url_for('loan_detail', id=id))
     insert("INSERT INTO savings_transactions(account_id,trans_date,debit,description,created_by) VALUES(?,?,?,?,?)",
            (acct['id'], adate, amount, f'{label} offset — Loan #{id} adjustment', session['username']))
-    execute("UPDATE savings_accounts SET balance=balance-? WHERE id=?", (amount, acct['id']))
 
-    _apply_loan_repayment(id, loan, amount, adate, f'Loan adjustment — {label} offset')
+    try:
+        _apply_loan_repayment(id, loan, amount, adate, f'Loan adjustment — {label} offset')
+    except (LoanPaymentError, DatabaseError) as e:
+        mark_unit_of_work_failed(e)
+        flash(f'Adjustment not saved: {e}', 'danger')
+        return redirect(url_for('loan_detail', id=id))
     log_action('loan_adjust', f'Loan {id}: {label} offset {amount:,.2f} on {adate}')
     flash(f'Adjustment saved — {amount:,.2f} applied from {label.lower()} account.', 'success')
     return redirect(url_for('loan_detail', id=id))
@@ -976,6 +922,7 @@ def loan_merge(id):
 
 @app.route('/loans/<int:id>/print-schedule')
 @login_required
+@scoped('loan')
 def loan_print_schedule(id):
     loan = row("""
         SELECT la.*, m.name AS member_name, m.passbook_no, m.national_id,
@@ -997,6 +944,7 @@ def loan_print_schedule(id):
 @app.route('/loans/<int:id>/repay', methods=['POST'])
 @login_required
 @cash_ops_required
+@scoped('loan')
 def loan_repay(id):
     if not row("SELECT id FROM working_days WHERE status=1"):
         flash('No working day is open. Ask the branch manager to open the working day first.', 'danger')
@@ -1005,10 +953,25 @@ def loan_repay(id):
     if not loan or loan['status'] != 1:
         flash('Loan not found or not active.', 'danger')
         return redirect(url_for('loans'))
-    amount = float(request.form['amount'])
-    rdate  = request.form['repay_date']
+    try:
+        amount = money(request.form.get('amount'))
+    except Exception:
+        amount = money(0)
+    rdate  = request.form.get('repay_date', '')
+    rd = _valid_date(rdate)
+    if amount <= 0:
+        flash('Enter a repayment amount greater than zero.', 'danger')
+        return redirect(url_for('loan_detail', id=id))
+    if not rd or rd > date.today():
+        flash('Enter a valid repayment date (future dates are not allowed).', 'danger')
+        return redirect(url_for('loan_detail', id=id))
     desc   = f'Repayment ({request.form.get("notes","")})'.strip()
-    _apply_loan_repayment(id, loan, amount, rdate, desc)
+    try:
+        _apply_loan_repayment(id, loan, amount, rd.isoformat(), desc)
+    except (LoanPaymentError, DatabaseError) as e:
+        mark_unit_of_work_failed(e)
+        flash(f'Repayment not saved: {e}', 'danger')
+        return redirect(url_for('loan_detail', id=id))
     log_action('loan_repay', f'Loan {id}, Amount {amount}')
     flash(f'Payment of {amount:,.2f} recorded.', 'success')
     return redirect(url_for('loan_detail', id=id))
@@ -1039,24 +1002,29 @@ def loan_foreclose(id):
                 sec_applied = min(float(sec_acct['balance']), float(loan['outstanding']))
                 sec_acct_id = sec_acct['id']
 
+    outstanding = float(loan['outstanding'] or 0)
+    if cash_amt > outstanding + 0.005:
+        flash(f'Cash settlement cannot exceed the outstanding balance ({outstanding:,.2f}).', 'danger')
+        return redirect(url_for('loan_detail', id=id))
+    # Never take more from security than is still needed after the cash.
+    sec_applied = round(max(0.0, min(sec_applied, outstanding - cash_amt)), 2)
+
     if cash_amt <= 0 and sec_applied <= 0:
         flash('Specify a cash amount or enable security offset.', 'danger')
         return redirect(url_for('loan_detail', id=id))
 
-    disbursed = float(loan.get('disbursed_amount') or 0)
-    rate = float(loan.get('interest_rate') or 0)
-    total_due = disbursed * (1 + rate / 100) if disbursed else float(loan['outstanding'] or 0)
     loan_acct = '1102' if loan.get('loan_type') == 'INDIVIDUAL' else '1101'
     int_acct = '4002' if loan.get('loan_type') == 'INDIVIDUAL' else '4001'
-
-    def settlement_split(amount):
-        if total_due > 0:
-            principal = round(float(amount) * disbursed / total_due, 2)
-            interest = round(float(amount) - principal, 2)
-        else:
-            principal = float(amount)
-            interest = 0.0
-        return principal, interest
+    total_due = loan_total_due(loan.get('disbursed_amount'), loan.get('service_charge'),
+                               loan.get('interest_rate'))
+    principal_left = principal_remaining(outstanding, loan.get('disbursed_amount'), total_due)
+    # Early settlement clears principal first; whatever is left is interest.
+    # If the settlement is below the principal still owed, the gap is a loss.
+    settle = settlement_split(money(cash_amt) + money(sec_applied), principal_left)
+    cash_principal = min(money(cash_amt), settle['principal'])
+    cash_interest = money(cash_amt) - cash_principal
+    sec_principal = settle['principal'] - cash_principal
+    sec_interest = money(sec_applied) - sec_principal
 
     payload = {'loan_id': id, 'cash_amount': round(cash_amt, 2), 'security_applied': round(sec_applied, 2), 'date': fdate}
     if not request_or_consume_approval('LOAN_FORECLOSURE', 'loan', id,
@@ -1069,23 +1037,28 @@ def loan_foreclose(id):
                 _insert_c(c, "INSERT INTO loan_transactions(loan_id,trans_date,credit,description,created_by) VALUES(?,?,?,?,?)",
                           (id, fdate, cash_amt, 'Foreclosure — Cash Settlement', session['username']))
             if cash_amt > 0:
-                principal, interest = settlement_split(cash_amt)
-                _auto_post('1001', loan_acct, principal, fdate, f'LN{id}',
-                           f'Foreclosure cash principal - Loan #{id}', conn=c, strict=True)
-                _auto_post('1001', int_acct, interest, fdate, f'LN{id}',
-                           f'Foreclosure cash interest - Loan #{id}', conn=c, strict=True)
+                _auto_post('1001', loan_acct, cash_principal, fdate, f'LN{id}-FC',
+                           f'Foreclosure cash principal - Loan #{id}', conn=c)
+                _auto_post('1001', int_acct, cash_interest, fdate, f'LN{id}-FC',
+                           f'Foreclosure cash interest - Loan #{id}', conn=c)
             if sec_applied > 0:
                 _insert_c(c, "INSERT INTO savings_transactions(account_id,trans_date,debit,credit,description,created_by) VALUES(?,?,?,?,?,?)",
                           (sec_acct_id, fdate, sec_applied, 0, f'Security offset — Loan #{id} foreclosure', session['username']))
-                _execute_c(c, "UPDATE savings_accounts SET balance=balance-? WHERE id=?", (sec_applied, sec_acct_id))
+                if not _execute_c(c, "UPDATE savings_accounts SET balance=balance-? WHERE id=? AND balance>=?",
+                                  (sec_applied, sec_acct_id, sec_applied)):
+                    raise ValueError('Security deposit balance changed - please retry.')
                 _insert_c(c, "INSERT INTO loan_transactions(loan_id,trans_date,credit,description,created_by) VALUES(?,?,?,?,?)",
                           (id, fdate, sec_applied, 'Foreclosure — Security Offset', session['username']))
             if sec_applied > 0:
-                principal, interest = settlement_split(sec_applied)
-                _auto_post('2002', loan_acct, principal, fdate, f'LN{id}',
-                           f'Foreclosure security principal - Loan #{id}', conn=c, strict=True)
-                _auto_post('2002', int_acct, interest, fdate, f'LN{id}',
-                           f'Foreclosure security interest - Loan #{id}', conn=c, strict=True)
+                _auto_post('2002', loan_acct, sec_principal, fdate, f'LN{id}-FC',
+                           f'Foreclosure security principal - Loan #{id}', conn=c)
+                _auto_post('2002', int_acct, sec_interest, fdate, f'LN{id}-FC',
+                           f'Foreclosure security interest - Loan #{id}', conn=c)
+            if settle['principal_shortfall'] > 0:
+                # Settlement accepted below the principal still owed: clear the
+                # rest of the receivable so a closed loan carries no balance.
+                _auto_post('5202', loan_acct, settle['principal_shortfall'], fdate, f'LN{id}-FC',
+                           f'Foreclosure principal shortfall written off - Loan #{id}', conn=c)
             _execute_c(c, "UPDATE loan_schedule SET status=1, paid_amount=installment_amount, paid_date=? WHERE loan_id=? AND status!=1",
                        (fdate, id))
             _execute_c(c, "UPDATE loan_accounts SET status=2, outstanding=0, overdue_amount=0 WHERE id=?", (id,))
@@ -1308,71 +1281,6 @@ def individual_loan_new():
         flash(f'Individual loan disbursed - {amount:,.2f} over {total} installments.', 'success')
         return redirect(url_for('individual_transaction', q=mem['passbook_no']))
 
-        lid = insert("""
-            INSERT INTO loan_accounts
-              (member_id,group_id,program_id,cycle,disbursed_amount,service_charge,
-               interest_rate,disbursed_date,installment_amount,total_installments,
-               outstanding,purpose,loan_type,repayment_frequency,cheque_number,
-               disbursement_method,bank_entity_id)
-            VALUES (?,NULL,?,?,?,?,?,?,?,?,?,?,'INDIVIDUAL',?,?,?,?)
-        """, (mid, request.form['program_id'], cycle, amount, sc, rate,
-              ddate, inst_amount, total, amount + sc, purpose, freq, cheque_number,
-              disb_method, bank_entity_id))
-
-        holiday_set = set(str(h['date'])[:10] for h in rows("SELECT date FROM holidays"))
-        start_d = datetime.strptime(ddate, '%Y-%m-%d').date()
-
-        def next_non_holiday_from(d):
-            while d.isoformat() in holiday_set:
-                d += timedelta(weeks=1)
-            return d
-
-        due = next_non_holiday_from(add_months(start_d, 1) if freq == 'MONTHLY'
-                                    else start_d + timedelta(weeks=1))
-
-        for i in range(1, total + 1):
-            inst = inst_amount if i < total else round(total_repay - inst_amount * (total - 1), 2)
-            insert("INSERT INTO loan_schedule(loan_id,installment_no,due_date,installment_amount) VALUES(?,?,?,?)",
-                   (lid, i, due.isoformat(), inst))
-            due = next_non_holiday_from(add_months(due, 1) if freq == 'MONTHLY'
-                                        else due + timedelta(weeks=1))
-
-        insert("INSERT INTO loan_transactions(loan_id,trans_date,debit,description,created_by) VALUES(?,?,?,?,?)",
-               (lid, ddate, amount, 'Individual Loan Disbursement', session['username']))
-        credit_gl = _disbursement_credit_gl(disb_method, bank_entity_id)
-        _auto_post('1102', credit_gl, amount, ddate, f'LN{lid}',
-                   f'Individual loan disbursement — Loan #{lid}')
-        recognize_charge_upfront = False
-        if recognize_charge_upfront and sc > 0:
-            _auto_post('1001', '4101', sc, ddate, f'LN{lid}',
-                       f'Service charge — Loan #{lid}')
-
-        photo_data = request.form.get('photo_data', '')
-        if photo_data.startswith('data:image/') and ',' in photo_data:
-            try:
-                header, encoded = photo_data.split(',', 1)
-                ext   = 'jpg' if 'jpeg' in header or 'jpg' in header else 'png'
-                fname = f'member_{mid}.{ext}'
-                photo_dir = os.path.join(app.root_path, 'static', 'member_photos')
-                os.makedirs(photo_dir, exist_ok=True)
-                with open(os.path.join(photo_dir, fname), 'wb') as f:
-                    f.write(base64.b64decode(encoded))
-                execute("UPDATE members SET photo=? WHERE id=?", (fname, mid))
-            except Exception:
-                flash('Loan saved, but photo could not be decoded. Please retake it from the member profile.', 'warning')
-
-        ins_rate   = float(request.form.get('insurance_rate') or 0)
-        ins_amount = round(amount * ins_rate / 100, 2)
-        if ins_amount > 0:
-            insert("INSERT INTO fee_transactions(member_id,loan_id,fee_type,amount,trans_date,created_by) VALUES(?,?,?,?,?,?)",
-                   (mid, lid, 'LOAN_INSURANCE', ins_amount, ddate, session['username']))
-            _auto_post('1001', '4105', ins_amount, ddate, f'LN{lid}',
-                       f'Insurance premium — Loan #{lid}')
-
-        log_action('individual_loan_disburse', f'Member {mid}, Amount {amount}, Cycle {cycle}')
-        flash(f'Individual loan disbursed — {amount:,.2f} over {total} installments.', 'success')
-        return redirect(url_for('individual_transaction', q=mem['passbook_no']))
-
     return render_template('individual_loan_form.html',
                            members=ind_members, programs=loan_programs,
                            member_id=member_id, banks=banks,
@@ -1384,6 +1292,8 @@ def individual_loan_new():
 @app.route('/individual-transaction', methods=['GET', 'POST'])
 @login_required
 @cash_ops_required
+@scoped('savings', arg='savings_id')
+@scoped('loan', arg='loan_id')
 def individual_transaction():
     wd           = row("SELECT date FROM working_days WHERE status=1")
     default_date = str(wd['date']) if wd else date.today().isoformat()
@@ -1445,29 +1355,31 @@ def individual_transaction():
             tdate = request.form.get('sav_date', default_date)
             acct  = row("SELECT * FROM savings_accounts WHERE id=? AND status=1", (sid,))
             if acct and amt > 0:
-                if ttype == 'withdraw' and float(acct['balance']) < amt:
+                if ttype == 'withdraw' and not _debit_savings_guarded(sid, amt):
                     flash('Insufficient savings balance.', 'danger')
+                    return redirect(url_for('individual_transaction', q=q_back))
+                if ttype != 'withdraw':
+                    execute("UPDATE savings_accounts SET balance=balance+? WHERE id=?", (money(amt), sid))
+                debit  = amt if ttype == 'withdraw' else 0
+                credit = amt if ttype == 'deposit'  else 0
+                txn_id = insert("""
+                    INSERT INTO savings_transactions(account_id,trans_date,debit,credit,description,created_by)
+                    VALUES(?,?,?,?,?,?)
+                """, (sid, tdate, debit, credit,
+                      f'Individual {"deposit" if ttype=="deposit" else "withdrawal"}',
+                      session['username']))
+                prog = row("SELECT type FROM programs WHERE id=?", (acct['program_id'],))
+                gl_savings = '2002' if (prog and prog['type'] == 'SECURITY') else '2001'
+                # Reference is unique per transaction, so repeat same-day
+                # deposits of the same amount each get their own GL entry.
+                if ttype == 'deposit':
+                    _auto_post('1001', gl_savings, amt, tdate, f'SAV{sid}-T{txn_id}',
+                               f'Individual savings deposit - Account #{sid}')
                 else:
-                    debit  = amt if ttype == 'withdraw' else 0
-                    credit = amt if ttype == 'deposit'  else 0
-                    insert("""
-                        INSERT INTO savings_transactions(account_id,trans_date,debit,credit,description,created_by)
-                        VALUES(?,?,?,?,?,?)
-                    """, (sid, tdate, debit, credit,
-                          f'Individual {"deposit" if ttype=="deposit" else "withdrawal"}',
-                          session['username']))
-                    execute("UPDATE savings_accounts SET balance=? WHERE id=?",
-                            (float(acct['balance']) - debit + credit, sid))
-                    prog = row("SELECT type FROM programs WHERE id=?", (acct['program_id'],))
-                    gl_savings = '2002' if (prog and prog['type'] == 'SECURITY') else '2001'
-                    if ttype == 'deposit':
-                        _auto_post('1001', gl_savings, amt, tdate, f'SAV{sid}',
-                                   f'Individual savings deposit - Account #{sid}')
-                    else:
-                        _auto_post(gl_savings, '1001', amt, tdate, f'SAV{sid}',
-                                   f'Individual savings withdrawal - Account #{sid}')
-                    log_action('individual_savings', f'Account {sid}, {ttype} {amt}')
-                    flash(f'Savings {"deposit" if ttype=="deposit" else "withdrawal"} of {amt:,.2f} recorded.', 'success')
+                    _auto_post(gl_savings, '1001', amt, tdate, f'SAV{sid}-T{txn_id}',
+                               f'Individual savings withdrawal - Account #{sid}')
+                log_action('individual_savings', f'Account {sid}, {ttype} {amt}')
+                flash(f'Savings {"deposit" if ttype=="deposit" else "withdrawal"} of {amt:,.2f} recorded.', 'success')
         else:
             loan_id = int(request.form['loan_id'])
             amount  = float(request.form['amount'])
@@ -1475,7 +1387,12 @@ def individual_transaction():
             desc    = request.form.get('description', 'Individual repayment').strip()
             ln      = row("SELECT * FROM loan_accounts WHERE id=? AND status=1", (loan_id,))
             if ln and amount > 0:
-                _apply_loan_repayment(loan_id, ln, amount, rdate, desc)
+                try:
+                    _apply_loan_repayment(loan_id, ln, amount, rdate, desc)
+                except (LoanPaymentError, DatabaseError) as e:
+                    mark_unit_of_work_failed(e)
+                    flash(f'Repayment not saved: {e}', 'danger')
+                    return redirect(url_for('individual_transaction', q=q_back))
                 log_action('individual_repay', f'Loan {loan_id}, Amount {amount}')
                 flash(f'Payment of {amount:,.2f} recorded.', 'success')
 
@@ -1560,6 +1477,7 @@ def meeting_schedule():
 @app.route('/collection', methods=['GET', 'POST'])
 @login_required
 @cash_ops_required
+@scoped('group', arg='group_id')
 def collection():
     oid = my_officer_id()
     groups_list = (rows("SELECT * FROM groups WHERE status=1 AND program_officer_id=? ORDER BY name", (oid,))
@@ -1776,67 +1694,19 @@ def collection():
                         loan = row("SELECT * FROM loan_accounts WHERE id=? AND status=1", (lid,))
                         if not loan:
                             continue
+                        member_gid = scalar("SELECT group_id FROM members WHERE id=?", (loan['member_id'],))
+                        if int(group_id) not in (loan.get('group_id'), member_gid):
+                            raise ValueError(f'Loan #{lid} does not belong to this group.')
                         amt = min(amt, float(loan['outstanding'] or amt))
                         if amt <= 0:
                             continue
-
-                        remaining = amt
-                        pending = rows("""
-                            SELECT * FROM loan_schedule
-                            WHERE loan_id=? AND status != 1
-                            ORDER BY installment_no
-                        """, (lid,))
-                        for s in pending:
-                            if remaining <= 0:
-                                break
-                            due_amt = float(s['installment_amount']) - float(s['paid_amount'])
-                            applied = min(remaining, due_amt)
-                            new_paid = float(s['paid_amount']) + applied
-                            new_status = 1 if new_paid >= float(s['installment_amount']) else 2
-                            _execute_c(c, """
-                                UPDATE loan_schedule SET paid_amount=?, status=?,
-                                  paid_date=CASE WHEN ?=1 THEN ? ELSE paid_date END
-                                WHERE id=?
-                            """, (new_paid, new_status, new_status, cdate_post, s['id']))
-                            remaining -= applied
-
-                        total_paid = float(scalar("""
-                            SELECT ISNULL(SUM(paid_amount),0)
-                            FROM loan_schedule WHERE loan_id=?
-                        """, (lid,)) or 0)
-                        disbursed = float(loan.get('disbursed_amount') or 0)
-                        rate = float(loan.get('interest_rate') or 0)
-                        total_due = disbursed + disbursed * rate / 100
-                        outstanding = max(0, total_due - total_paid)
-                        overdue_amt = scalar("""
-                            SELECT ISNULL(SUM(installment_amount - paid_amount), 0)
-                            FROM loan_schedule
-                            WHERE loan_id=? AND due_date < GETDATE() AND status != 1
-                        """, (lid,))
-                        all_pending = int(scalar("""
-                            SELECT COUNT(*) FROM loan_schedule WHERE loan_id=? AND status != 1
-                        """, (lid,)) or 0)
-                        new_status = 2 if all_pending == 0 else 1
-                        _execute_c(c, """
-                            UPDATE loan_accounts SET outstanding=?, overdue_amount=?, status=?
-                            WHERE id=?
-                        """, (outstanding, overdue_amt or 0, new_status, lid))
-                        txn_id = _insert_c(c, """
-                            INSERT INTO loan_transactions(loan_id,trans_date,credit,description,created_by,collection_batch_id)
-                            VALUES(?,?,?,?,?,?)
-                        """, (lid, cdate_post, amt, f'Group collection{or_suffix_new}', session['username'], batch_id))
-
-                        repay_total_due = disbursed * (1 + rate / 100) if disbursed else 0
-                        loan_acct = '1102' if loan.get('loan_type') == 'INDIVIDUAL' else '1101'
-                        int_acct = '4002' if loan.get('loan_type') == 'INDIVIDUAL' else '4001'
-                        principal = round(amt * disbursed / repay_total_due, 2) if repay_total_due > 0 else amt
-                        interest_part = round(amt - principal, 2)
-                        if principal > 0:
-                            _auto_post('1001', loan_acct, principal, cdate_post, f'LN{lid}-T{txn_id}',
-                                       f'Group collection principal - Loan #{lid}', conn=c, strict=True)
-                        if interest_part > 0:
-                            _auto_post('1001', int_acct, interest_part, cdate_post, f'LN{lid}-T{txn_id}',
-                                       f'Group collection interest - Loan #{lid}', conn=c, strict=True)
+                        # Same audited routine as every other repayment: Decimal
+                        # money, locked schedule rows, contract-based split, GL
+                        # posted in this batch's transaction.
+                        _apply_loan_repayment(lid, loan, amt, cdate_post,
+                                              f'Group collection{or_suffix_new}',
+                                              collection_batch_id=batch_id,
+                                              gl_label='Group collection')
                         _insert_c(c, """
                             INSERT INTO collection_batch_lines(batch_id,member_id,loan_id,line_type,amount)
                             VALUES(?,?,?,?,?)
@@ -1851,8 +1721,8 @@ def collection():
                             FROM savings_accounts sa
                             JOIN members m ON m.id=sa.member_id
                             LEFT JOIN loan_accounts la ON la.member_id=m.id AND la.status=1
-                            WHERE sa.id=? AND sa.status=1
-                        """, (sid,))
+                            WHERE sa.id=? AND sa.status=1 AND m.group_id=?
+                        """, (sid, int(group_id)))
                         if not acct:
                             continue
                         if acct['disbursed_amount']:
@@ -1892,98 +1762,6 @@ def collection():
 
         log_action('group_collection_batch', f'{batch_no}: Group {group_id}, Date {cdate_post}, {processed} tx')
         flash(f'Collection batch {batch_no} saved - {processed} transaction(s) posted.', 'success')
-        return redirect(url_for('collection', group_id=group_id, date=cdate_post))
-
-        or_no     = (request.form.get('or_number', '') or '').strip()
-        or_suffix = f' — OR#{or_no}' if or_no else ''
-        processed = 0
-        for key, val in request.form.items():
-            try:
-                amt = float(val or 0)
-            except ValueError:
-                continue
-            if amt <= 0: continue
-
-            if key.startswith('loan_'):
-                lid  = int(key[5:])
-                loan = row("SELECT * FROM loan_accounts WHERE id=? AND status=1", (lid,))
-                if loan:
-                    _apply_loan_repayment(lid, loan, amt, cdate_post, f'Group collection{or_suffix}')
-                    processed += 1
-
-            elif key.startswith('sav_wd_'):
-                sid  = int(key[7:])
-                acct = row("SELECT * FROM savings_accounts WHERE id=? AND status=1", (sid,))
-                if acct and amt <= float(acct['balance']):
-                    insert("INSERT INTO savings_transactions(account_id,trans_date,debit,description,created_by) VALUES(?,?,?,?,?)",
-                           (sid, cdate_post, amt, f'Savings withdrawal — Group collection{or_suffix}', session['username']))
-                    execute("UPDATE savings_accounts SET balance=balance-? WHERE id=?", (amt, sid))
-                    _auto_post('2001', '1001', amt, cdate_post, f'SAV{sid}',
-                               f'Member savings withdrawal — account #{sid}')
-                    processed += 1
-
-            elif key.startswith('sec_wd_'):
-                sid  = int(key[7:])
-                acct = row("SELECT * FROM savings_accounts WHERE id=? AND status=1", (sid,))
-                if acct and amt <= float(acct['balance']):
-                    insert("INSERT INTO savings_transactions(account_id,trans_date,debit,description,created_by) VALUES(?,?,?,?,?)",
-                           (sid, cdate_post, amt, f'Security withdrawal — Group collection{or_suffix}', session['username']))
-                    execute("UPDATE savings_accounts SET balance=balance-? WHERE id=?", (amt, sid))
-                    _auto_post('2002', '1001', amt, cdate_post, f'SAV{sid}',
-                               f'Security deposit withdrawal — account #{sid}')
-                    processed += 1
-
-            elif key.startswith('sav_'):
-                sid  = int(key[4:])
-                if scalar("SELECT COUNT(*) FROM savings_transactions WHERE account_id=? AND trans_date=? AND description LIKE 'Group collection%'",
-                          (sid, cdate_post)):
-                    continue
-                acct = row("SELECT * FROM savings_accounts WHERE id=? AND status=1", (sid,))
-                if acct:
-                    insert("INSERT INTO savings_transactions(account_id,trans_date,credit,description,created_by) VALUES(?,?,?,?,?)",
-                           (sid, cdate_post, amt, f'Group collection{or_suffix}', session['username']))
-                    execute("UPDATE savings_accounts SET balance=balance+? WHERE id=?", (amt, sid))
-                    _auto_post('1001', '2001', amt, cdate_post, f'SAV{sid}',
-                               f'Member savings deposit — account #{sid}')
-                    processed += 1
-
-            elif key.startswith('sec_'):
-                sid  = int(key[4:])
-                acct = row("""
-                    SELECT sa.*, la.disbursed_amount, la.cycle
-                    FROM savings_accounts sa JOIN members m ON m.id=sa.member_id
-                    LEFT JOIN loan_accounts la ON la.member_id=m.id AND la.status=1
-                    WHERE sa.id=? AND sa.status=1
-                """, (sid,))
-                if acct and acct['disbursed_amount']:
-                    sec_pct = 0.10 if (acct['cycle'] or 1) == 1 else 0.15
-                    target  = float(acct['disbursed_amount']) * sec_pct
-                    room    = max(0.0, target - float(acct['balance']))
-                    amt     = min(amt, room)
-                if acct and amt > 0:
-                    insert("INSERT INTO savings_transactions(account_id,trans_date,credit,description,created_by) VALUES(?,?,?,?,?)",
-                           (sid, cdate_post, amt, f'Security deposit — Group collection{or_suffix}', session['username']))
-                    execute("UPDATE savings_accounts SET balance=balance+? WHERE id=?", (amt, sid))
-                    _auto_post('1001', '2002', amt, cdate_post, f'SAV{sid}',
-                               f'Security deposit — account #{sid}')
-                    processed += 1
-
-            elif key.startswith('gf_'):
-                gf_lid = int(key[3:])
-                if scalar("SELECT COUNT(*) FROM group_fund_transactions WHERE loan_id=? AND trans_date=?",
-                          (gf_lid, cdate_post)):
-                    continue
-                gf_ln = row("SELECT la.member_id, la.group_id FROM loan_accounts la WHERE la.id=? AND la.status=1", (gf_lid,))
-                if gf_ln:
-                    insert("INSERT INTO group_fund_transactions(group_id,member_id,loan_id,trans_date,amount,description,created_by) VALUES(?,?,?,?,?,?,?)",
-                           (gf_ln['group_id'], gf_ln['member_id'], gf_lid, cdate_post, amt, 'Group fund — collection', session['username']))
-                    execute("UPDATE groups SET group_fund_balance=group_fund_balance+? WHERE id=?", (amt, gf_ln['group_id']))
-                    _auto_post('1001', '2003', amt, cdate_post, f'GF{gf_lid}',
-                               f'Group fund contribution — Loan #{gf_lid}')
-                    processed += 1
-
-        log_action('group_collection', f'Group {group_id}, Date {cdate_post}, {processed} tx')
-        flash(f'Collection saved — {processed} transaction(s) recorded.', 'success')
         return redirect(url_for('collection', group_id=group_id, date=cdate_post))
 
     return render_template('collection.html', groups=groups_list, grp=grp, sheet=sheet,
@@ -2027,17 +1805,29 @@ def loan_writeoff(id):
                                            f'Write off Loan #{id}: {outstanding:,.2f}', payload):
             return redirect(url_for('loan_detail', id=id))
 
-        # GL: DR 5202 Bad Debts Written Off, CR 1101/1102 Loans Receivable
+        # Loans receivable (1101/1102) only ever carried PRINCIPAL: disbursement
+        # debits the principal, and each repayment credits its principal share.
+        # So only the unpaid principal is a loss. The unpaid interest was never
+        # booked as income, so there is nothing to reverse for it.
+        #   DR 5202 Bad Debts Written Off / CR 1101|1102  (principal part only)
         loan_acct = '1102' if loan.get('loan_type') == 'INDIVIDUAL' else '1101'
-        _auto_post('5202', loan_acct, outstanding, write_off_date, f'WO{id}',
-                   f'Loan write-off — Loan #{id}, {loan["member_name"]}')
+        total_due = loan_total_due(loan.get('disbursed_amount'), loan.get('service_charge'),
+                                   loan.get('interest_rate'))
+        principal_loss = principal_remaining(outstanding, loan.get('disbursed_amount'), total_due)
 
-        execute("""
+        changed = execute("""
             UPDATE loan_accounts
             SET status=3, outstanding=0, overdue_amount=0,
                 write_off_date=?, write_off_amount=?
-            WHERE id=?
+            WHERE id=? AND status=1
         """, (write_off_date, outstanding, id))
+        if not changed:
+            mark_unit_of_work_failed('loan was no longer active')
+            flash('Loan is no longer active - it may have been closed by another user.', 'danger')
+            return redirect(url_for('loan_detail', id=id))
+
+        _auto_post('5202', loan_acct, principal_loss, write_off_date, f'WO{id}',
+                   f'Loan write-off (principal) — Loan #{id}, {loan["member_name"]}')
 
         insert("""
             INSERT INTO loan_transactions(loan_id, trans_date, debit, description, created_by)
@@ -2047,10 +1837,16 @@ def loan_writeoff(id):
 
         log_action('loan_writeoff',
                    f'Loan #{id}, Amount: {outstanding:,.2f}, Member: {loan["member_name"]}, Reason: {reason}')
-        flash(f'Loan #{id} written off. GL entry posted for {outstanding:,.2f}.', 'success')
+        flash(f'Loan #{id} written off ({outstanding:,.2f} outstanding). '
+              f'Principal loss of {principal_loss:,.2f} posted to Bad Debts; '
+              f'{money(outstanding) - principal_loss:,.2f} unearned interest was never booked.', 'success')
         return redirect(url_for('loan_detail', id=id))
 
     return render_template('loan_writeoff_confirm.html', loan=loan,
                            outstanding=outstanding,
                            loan_acct='1102' if loan.get('loan_type') == 'INDIVIDUAL' else '1101',
+                           principal_loss=principal_remaining(
+                               outstanding, loan.get('disbursed_amount'),
+                               loan_total_due(loan.get('disbursed_amount'), loan.get('service_charge'),
+                                              loan.get('interest_rate'))),
                            today=date.today().isoformat())

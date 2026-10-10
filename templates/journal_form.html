@@ -6,6 +6,7 @@
 <div class="card">
   <div class="card-body">
     <form method="post" id="jeForm">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="row g-3 mb-4">
         <div class="col-md-3">
           <label class="form-label fw-semibold">Entry Date <span class="text-danger">*</span></label>
@@ -14,11 +15,11 @@
         </div>
         <div class="col-md-3">
           <label class="form-label fw-semibold">Reference</label>
-          <input name="reference" type="text" class="form-control">
+          <input name="reference" type="text" class="form-control" placeholder="e.g. JV-001">
         </div>
         <div class="col-md-6">
           <label class="form-label fw-semibold">Description</label>
-          <input name="description" type="text" class="form-control">
+          <input name="description" type="text" class="form-control" placeholder="Purpose or explanation">
         </div>
       </div>
 
@@ -36,30 +37,30 @@
           <tbody id="lines">
             <tr class="line-row">
               <td>
-                <select name="account_id[]" class="form-select form-select-sm" required>
+                <select name="account_id" class="form-select form-select-sm" required>
                   <option value="">— Select —</option>
                   {% for a in accounts %}
                   <option value="{{ a.id }}">{{ a.code }} — {{ a.name }}</option>
                   {% endfor %}
                 </select>
               </td>
-              <td><input name="debit[]" type="number" step="0.01" class="form-control form-control-sm text-end debit" value="0"></td>
-              <td><input name="credit[]" type="number" step="0.01" class="form-control form-control-sm text-end credit" value="0"></td>
-              <td><input name="memo[]" type="text" class="form-control form-control-sm"></td>
+              <td><input name="debit" type="number" step="0.01" class="form-control form-control-sm text-end debit" value="0"></td>
+              <td><input name="credit" type="number" step="0.01" class="form-control form-control-sm text-end credit" value="0"></td>
+              <td><input name="memo" type="text" class="form-control form-control-sm"></td>
               <td><button type="button" class="btn btn-sm btn-outline-danger remove-line" title="Remove">×</button></td>
             </tr>
             <tr class="line-row">
               <td>
-                <select name="account_id[]" class="form-select form-select-sm" required>
+                <select name="account_id" class="form-select form-select-sm" required>
                   <option value="">— Select —</option>
                   {% for a in accounts %}
                   <option value="{{ a.id }}">{{ a.code }} — {{ a.name }}</option>
                   {% endfor %}
                 </select>
               </td>
-              <td><input name="debit[]" type="number" step="0.01" class="form-control form-control-sm text-end debit" value="0"></td>
-              <td><input name="credit[]" type="number" step="0.01" class="form-control form-control-sm text-end credit" value="0"></td>
-              <td><input name="memo[]" type="text" class="form-control form-control-sm"></td>
+              <td><input name="debit" type="number" step="0.01" class="form-control form-control-sm text-end debit" value="0"></td>
+              <td><input name="credit" type="number" step="0.01" class="form-control form-control-sm text-end credit" value="0"></td>
+              <td><input name="memo" type="text" class="form-control form-control-sm"></td>
               <td><button type="button" class="btn btn-sm btn-outline-danger remove-line" title="Remove">×</button></td>
             </tr>
           </tbody>
@@ -104,10 +105,10 @@ document.addEventListener('input', updateTotals);
 document.getElementById('addLine').addEventListener('click', function() {
   const row = document.createElement('tr');
   row.className = 'line-row';
-  row.innerHTML = `<td><select name="account_id[]" class="form-select form-select-sm" required><option value="">— Select —</option>${accountOptions}</select></td>
-    <td><input name="debit[]" type="number" step="0.01" class="form-control form-control-sm text-end debit" value="0"></td>
-    <td><input name="credit[]" type="number" step="0.01" class="form-control form-control-sm text-end credit" value="0"></td>
-    <td><input name="memo[]" type="text" class="form-control form-control-sm"></td>
+  row.innerHTML = `<td><select name="account_id" class="form-select form-select-sm" required><option value="">— Select —</option>${accountOptions}</select></td>
+    <td><input name="debit" type="number" step="0.01" class="form-control form-control-sm text-end debit" value="0"></td>
+    <td><input name="credit" type="number" step="0.01" class="form-control form-control-sm text-end credit" value="0"></td>
+    <td><input name="memo" type="text" class="form-control form-control-sm"></td>
     <td><button type="button" class="btn btn-sm btn-outline-danger remove-line">×</button></td>`;
   document.getElementById('lines').appendChild(row);
 });

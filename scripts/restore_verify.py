@@ -44,10 +44,11 @@ def main() -> int:
         cur.execute(f"""
             IF DB_ID('{args.verify_db}') IS NOT NULL
             BEGIN
-              ALTER DATABASE [{args.verify_db}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
-              DROP DATABASE [{args.verify_db}];
+              EXEC('ALTER DATABASE [{args.verify_db}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{args.verify_db}];');
             END
         """)
+        while cur.nextset():
+            pass
         cur.execute(f"""
             RESTORE DATABASE [{args.verify_db}]
             FROM DISK = N'{str(bak)}'
@@ -55,13 +56,18 @@ def main() -> int:
                  MOVE N'{logical_log}' TO N'{str(log_file)}',
                  REPLACE, RECOVERY
         """)
+        while cur.nextset():
+            pass
         cur.execute(f"DBCC CHECKDB([{args.verify_db}]) WITH NO_INFOMSGS")
+        while cur.nextset():
+            pass
         cur.execute(f"SELECT COUNT(*) FROM [{args.verify_db}].sys.tables")
         table_count = cur.fetchone()[0]
         print(f"Restore verified: {args.verify_db} ({table_count} tables)")
 
-        cur.execute(f"ALTER DATABASE [{args.verify_db}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE")
-        cur.execute(f"DROP DATABASE [{args.verify_db}]")
+        cur.execute(f"ALTER DATABASE [{args.verify_db}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{args.verify_db}];")
+        while cur.nextset():
+            pass
         print(f"Temporary database dropped: {args.verify_db}")
     return 0
 

@@ -32,10 +32,10 @@ def gl_account_new():
 def journal():
     accounts = rows("SELECT * FROM gl_accounts WHERE is_active=1 ORDER BY code")
     if request.method == 'POST':
-        accs    = request.form.getlist('account_id')
-        debits  = request.form.getlist('debit')
-        credits = request.form.getlist('credit')
-        memos   = request.form.getlist('memo')
+        accs    = request.form.getlist('account_id') or request.form.getlist('account_id[]')
+        debits  = request.form.getlist('debit') or request.form.getlist('debit[]')
+        credits = request.form.getlist('credit') or request.form.getlist('credit[]')
+        memos   = request.form.getlist('memo') or request.form.getlist('memo[]')
         lines = []
         for acc, d, cr, memo in zip(accs, debits, credits, memos):
             debit = round(float(d or 0), 2)
@@ -81,12 +81,25 @@ def journal():
 @accountant_required
 def journal_list():
     data = rows("""
-        SELECT je.*, COUNT(jl.id) AS line_count, SUM(jl.debit) AS total_debit
+        SELECT
+            je.id,
+            je.entry_date,
+            je.reference,
+            je.description,
+            je.created_by,
+            je.reversed_by_entry_id,
+            je.reversal_of_entry_id,
+            je.reversal_reason,
+            je.reversed_at,
+            je.created_at,
+            ISNULL(jl_agg.line_count, 0) AS line_count,
+            ISNULL(jl_agg.total_debit, 0) AS total_debit
         FROM journal_entries je
-        LEFT JOIN journal_lines jl ON jl.entry_id=je.id
-        GROUP BY je.id, je.entry_date, je.reference, je.description, je.created_by,
-                 je.reversed_by_entry_id, je.reversal_of_entry_id, je.reversal_reason,
-                 je.reversed_at, je.created_at
+        LEFT JOIN (
+            SELECT entry_id, COUNT(*) AS line_count, SUM(debit) AS total_debit
+            FROM journal_lines
+            GROUP BY entry_id
+        ) jl_agg ON jl_agg.entry_id = je.id
         ORDER BY je.entry_date DESC, je.id DESC
     """)
     return render_template('journal_list.html', entries=data)

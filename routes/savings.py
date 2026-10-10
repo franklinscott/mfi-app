@@ -1,6 +1,7 @@
 from app import (app, row, rows, scalar, insert, db_transaction,
                  _insert_c, _execute_c, log_action, login_required,
-                 manager_required, cash_ops_required, _auto_post)
+                 manager_required, cash_ops_required, _auto_post,
+                 scoped, my_officer_id)
 from flask import render_template, request, redirect, url_for, session, flash
 
 
@@ -12,26 +13,31 @@ PER_PAGE = 50
 def savings():
     q = request.args.get('q', '')
     page = max(1, request.args.get('page', 1, type=int))
-    total = scalar("""
+    oid = my_officer_id()
+    # Officers see their groups' accounts plus unassigned individual clients.
+    scope_sql = ("AND (m.group_id IS NULL OR m.group_id IN "
+                 "(SELECT id FROM groups WHERE program_officer_id=?))") if oid else ""
+    scope_p = (oid,) if oid else ()
+    total = scalar(f"""
         SELECT COUNT(*)
         FROM savings_accounts sa
         JOIN members m ON m.id=sa.member_id
-        WHERE m.name LIKE ? OR m.national_id LIKE ?
-    """, (f'%{q}%', f'%{q}%')) or 0
+        WHERE (m.name LIKE ? OR m.national_id LIKE ?) {scope_sql}
+    """, (f'%{q}%', f'%{q}%') + scope_p) or 0
     pages = max(1, (total + PER_PAGE - 1) // PER_PAGE)
     page = min(page, pages)
     offset = (page - 1) * PER_PAGE
-    data = rows("""
+    data = rows(f"""
         SELECT sa.*, m.name AS member_name, m.passbook_no,
                ISNULL(g.name, 'Individual') AS group_name, p.name AS program_name
         FROM savings_accounts sa
         JOIN members m ON m.id=sa.member_id
         LEFT JOIN groups g ON g.id=m.group_id
         JOIN programs p ON p.id=sa.program_id
-        WHERE m.name LIKE ? OR m.national_id LIKE ?
+        WHERE (m.name LIKE ? OR m.national_id LIKE ?) {scope_sql}
         ORDER BY m.name
         OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
-    """, (f'%{q}%', f'%{q}%', offset, PER_PAGE))
+    """, (f'%{q}%', f'%{q}%') + scope_p + (offset, PER_PAGE))
     return render_template('savings.html', accounts=data, q=q,
                            page=page, pages=pages, total=total)
 
@@ -65,6 +71,7 @@ def savings_new():
 
 @app.route('/savings/<int:id>')
 @login_required
+@scoped('savings')
 def savings_detail(id):
     acct = row("""
         SELECT sa.*, m.name AS member_name, m.passbook_no,
@@ -88,6 +95,7 @@ def savings_detail(id):
 @app.route('/savings/<int:id>/transact', methods=['POST'])
 @login_required
 @cash_ops_required
+@scoped('savings')
 def savings_transact(id):
     if not row("SELECT id FROM working_days WHERE status=1"):
         flash('No working day is open. Ask the branch manager to open the working day first.', 'danger')
@@ -123,8 +131,17 @@ def savings_transact(id):
                 INSERT INTO savings_transactions(account_id,trans_date,debit,credit,description,created_by)
                 VALUES(?,?,?,?,?,?)
             """, (id, tdate, debit, credit, desc, session['username']))
-            _execute_c(c, "UPDATE savings_accounts SET balance=? WHERE id=?",
-                       (float(acct['balance']) - debit + credit, id))
+            # Relative update with the funds check inside the same statement:
+            # a stale balance read can no longer overwrite a concurrent posting.
+            if ttype == 'withdraw':
+                changed = _execute_c(c, """
+                    UPDATE savings_accounts SET balance=balance-?
+                    WHERE id=? AND status=1 AND balance>=?
+                """, (amount, id, amount))
+                if not changed:
+                    raise ValueError('Insufficient balance at the time of posting.')
+            else:
+                _execute_c(c, "UPDATE savings_accounts SET balance=balance+? WHERE id=?", (amount, id))
             if ttype == 'deposit':
                 _auto_post('1001', gl_savings, amount, tdate, f'SAV{id}-T{txn_id}',
                            f'Savings deposit - Account #{id}', conn=c, strict=True)

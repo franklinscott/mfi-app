@@ -1,4 +1,4 @@
-from app import app, row, rows, scalar, execute, insert, log_action, login_required, admin_required, manager_required, my_officer_id, DAYS, _auto_post
+from app import app, row, rows, scalar, execute, insert, log_action, login_required, admin_required, manager_required, my_officer_id, DAYS, _auto_post, scoped, can_access, deny_access
 from flask import render_template, request, redirect, url_for, session, flash
 from datetime import date, datetime
 
@@ -69,10 +69,22 @@ def _member_fields(form):
 @admin_required
 def officers():
     data = rows("""
-        SELECT po.*, COUNT(g.id) AS group_count
+        SELECT
+            po.id,
+            po.name,
+            po.code,
+            po.phone,
+            po.status,
+            po.email,
+            po.is_active,
+            ISNULL(gc.group_count, 0) AS group_count
         FROM program_officers po
-        LEFT JOIN groups g ON g.program_officer_id=po.id AND g.status=1
-        GROUP BY po.id, po.name, po.code, po.phone, po.status, po.email, po.is_active
+        LEFT JOIN (
+            SELECT program_officer_id, COUNT(*) AS group_count
+            FROM groups
+            WHERE status = 1
+            GROUP BY program_officer_id
+        ) gc ON gc.program_officer_id = po.id
         ORDER BY po.name
     """)
     return render_template('officers.html', officers=data)
@@ -179,6 +191,7 @@ def group_new():
 
 @app.route('/groups/<int:id>', methods=['GET'])
 @login_required
+@scoped('group')
 def group_view(id):
     g = row("""
         SELECT g.*, po.name AS officer_name
@@ -199,6 +212,7 @@ def group_view(id):
 
 @app.route('/groups/<int:id>/qualify')
 @login_required
+@scoped('group')
 def group_qualify(id):
     g = row("""
         SELECT g.*, po.name AS officer_name
@@ -337,8 +351,11 @@ def members():
 
 @app.route('/members/new', methods=['GET', 'POST'])
 @login_required
+@scoped('group', arg='group_id')
 def member_new():
-    groups   = rows("SELECT g.*, po.name AS officer_name FROM groups g JOIN program_officers po ON po.id=g.program_officer_id WHERE g.status=1 ORDER BY g.name")
+    oid = my_officer_id()
+    groups   = rows(f"SELECT g.*, po.name AS officer_name FROM groups g JOIN program_officers po ON po.id=g.program_officer_id WHERE g.status=1 {'AND g.program_officer_id=?' if oid else ''} ORDER BY g.name",
+                    (oid,) if oid else ())
     programs = rows("SELECT id, name, type FROM programs WHERE is_active=1 ORDER BY type, name")
     if request.method == 'POST':
         gid = request.form['group_id']
@@ -403,6 +420,7 @@ def member_new():
 
 @app.route('/members/<int:id>')
 @login_required
+@scoped('member')
 def member_view(id):
     m = row("""
         SELECT m.*, g.name AS group_name, g.meeting_day,
@@ -439,6 +457,7 @@ def member_view(id):
 
 @app.route('/members/<int:id>/statement')
 @login_required
+@scoped('member')
 def member_statement(id):
     m = row("""
         SELECT m.*, ISNULL(g.name, '') AS group_name
@@ -492,6 +511,8 @@ def member_statement(id):
 
 @app.route('/members/<int:id>/edit', methods=['GET', 'POST'])
 @login_required
+@scoped('member')
+@scoped('group', arg='group_id')
 def member_edit(id):
     m      = row("SELECT * FROM members WHERE id=?", (id,))
     groups = rows("""
@@ -611,6 +632,8 @@ def member_reactivate(id):
 
 @app.route('/members/<int:id>/move', methods=['GET', 'POST'])
 @login_required
+@scoped('member')
+@scoped('group', arg='new_group_id')
 def member_move(id):
     m = row("""
         SELECT m.*, g.name AS group_name
@@ -632,17 +655,19 @@ def member_move(id):
                    f"{m['name']} moved from {old_group['name']} to {new_group['name']}")
         flash('Member moved successfully.', 'success')
         return redirect(url_for('member_view', id=id))
-    groups = rows("""
+    oid = my_officer_id()
+    groups = rows(f"""
         SELECT g.*, po.name AS officer_name
         FROM groups g JOIN program_officers po ON po.id=g.program_officer_id
-        WHERE g.status=1 AND g.id!=?
+        WHERE g.status=1 AND g.id!=? {"AND g.program_officer_id=?" if oid else ""}
         ORDER BY g.name
-    """, (m['group_id'],))
+    """, (m['group_id'], oid) if oid else (m['group_id'],))
     return render_template('member_move.html', m=m, groups=groups)
 
 
 @app.route('/members/<int:id>/photo', methods=['POST'])
 @login_required
+@scoped('member')
 def member_photo(id):
     import base64, os
     data_url = request.form.get('photo_data', '')

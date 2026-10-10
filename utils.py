@@ -198,3 +198,72 @@ def allocate_fifo_repayment(schedule_rows, payment_amount):
         })
         remaining = (remaining - applied).quantize(Decimal('0.01'))
     return allocations
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Ledger-safe loan money helpers (Decimal only)
+# ─────────────────────────────────────────────────────────────────────────────
+CENT = Decimal('0.01')
+
+
+def money(value):
+    """Parse any value to a Decimal rounded to the cent (banker-safe HALF_UP)."""
+    from decimal import ROUND_HALF_UP
+    return parse_decimal(value).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def loan_total_due(disbursed_amount, service_charge=None, interest_rate=None):
+    """Contractual amount repayable on a flat loan.
+
+    The app stores the flat interest as `service_charge` (outstanding at
+    disbursement = disbursed + service_charge). Older/imported rows may have
+    service_charge = 0 with only interest_rate set, so fall back to the rate.
+    """
+    disbursed = money(disbursed_amount)
+    sc = money(service_charge)
+    if sc > 0:
+        return disbursed + sc
+    rate = parse_decimal(interest_rate)
+    return money(disbursed + disbursed * rate / 100)
+
+
+def split_repayment(amount, disbursed_amount, total_due):
+    """Split a repayment proportionally into principal and interest.
+
+    Same policy as split_flat_repayment, but driven by the loan's actual
+    contractual total_due rather than recomputing it from the rate.
+    """
+    amt = money(amount)
+    disbursed = money(disbursed_amount)
+    total = money(total_due)
+    if amt <= 0:
+        return {'principal': Decimal('0.00'), 'interest': Decimal('0.00')}
+    if total <= 0 or disbursed <= 0:
+        return {'principal': amt, 'interest': Decimal('0.00')}
+    principal = min(amt, money(amt * disbursed / total))
+    return {'principal': principal, 'interest': amt - principal}
+
+
+def principal_remaining(outstanding, disbursed_amount, total_due):
+    """Principal still carried in loans receivable under proportional recognition."""
+    out = money(outstanding)
+    if out <= 0:
+        return Decimal('0.00')
+    return split_repayment(out, disbursed_amount, total_due)['principal']
+
+
+def settlement_split(amount, principal_left):
+    """Early settlement / foreclosure: clear principal first, the rest is interest.
+
+    Returns principal, interest and any principal shortfall (a loss) when the
+    settlement is less than the principal still owed. Interest that is waived
+    was never recognised, so it needs no entry.
+    """
+    amt = money(amount)
+    p_left = money(principal_left)
+    principal = min(amt, p_left)
+    return {
+        'principal': principal,
+        'interest': amt - principal,
+        'principal_shortfall': p_left - principal,
+    }

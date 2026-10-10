@@ -85,6 +85,88 @@ def get_db():
         return _open_connection()
 
 
+# ────────────────────────────────────────────────────────────────────────────
+# Request-level unit of work
+#
+# Every state-changing request (POST) runs as ONE database transaction:
+# helpers stop committing individually, and the request commits once at the
+# end — or rolls back entirely if anything failed (including errors a route
+# caught and turned into a flash message). This keeps sub-ledgers and the GL
+# in step: either the member balance AND its journal entry are saved, or
+# neither is.
+# ────────────────────────────────────────────────────────────────────────────
+
+def _g():
+    """flask.g when inside an app context, else None (scripts, migrations)."""
+    try:
+        from flask import g, has_app_context
+    except ImportError:
+        return None
+    return g if has_app_context() else None
+
+
+def in_unit_of_work():
+    g = _g()
+    return bool(g is not None and getattr(g, '_uow', False))
+
+
+def begin_unit_of_work():
+    g = _g()
+    if g is None:
+        return
+    g._uow = True
+    g._uow_failed = False
+    g._uow_fail_reason = None
+
+
+def mark_unit_of_work_failed(reason=''):
+    """Force the current request to roll back, even if the route recovers."""
+    g = _g()
+    if g is not None and getattr(g, '_uow', False):
+        if not g._uow_failed:
+            g._uow_fail_reason = str(reason)[:300]
+        g._uow_failed = True
+
+
+def unit_of_work_failed():
+    g = _g()
+    return bool(g is not None and getattr(g, '_uow_failed', False))
+
+
+def end_unit_of_work(commit=True):
+    """Commit or roll back the request transaction. Returns True if committed."""
+    g = _g()
+    if g is None or not getattr(g, '_uow', False):
+        return False
+    g._uow = False
+    conn = getattr(g, 'db', None)
+    if conn is None:
+        return False
+    if commit and not g._uow_failed:
+        try:
+            conn.commit()
+            return True
+        except Exception as e:
+            logger.error(f"Unit-of-work commit failed: {e}")
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            raise DatabaseError(f"Commit failed: {e}")
+    try:
+        conn.rollback()
+        logger.warning(f"Unit of work rolled back: {getattr(g, '_uow_fail_reason', None) or 'request failed'}")
+    except Exception as e:
+        logger.error(f"Unit-of-work rollback failed: {e}")
+    return False
+
+
+def _commit(conn):
+    """Commit unless we are inside the request unit of work."""
+    if not in_unit_of_work():
+        conn.commit()
+
+
 def rows(sql, params=()):
     """Execute SELECT and return list of dicts (uses per-request connection)."""
     try:
@@ -123,13 +205,16 @@ def execute(sql, params=()):
         c = get_db()
         cur = c.cursor()
         cur.execute(sql, params)
-        c.commit()
-        return cur.rowcount
+        n = cur.rowcount
+        _commit(c)
+        return n
     except pyodbc.DatabaseError as e:
         logger.error(f"Execute failed: {str(e)}, SQL: {sql[:100]}")
+        mark_unit_of_work_failed(e)
         raise DatabaseError(f"Execute failed: {str(e)}")
     except Exception as e:
         logger.error(f"Unexpected error in execute: {str(e)}")
+        mark_unit_of_work_failed(e)
         raise
 
 
@@ -143,30 +228,49 @@ def insert(sql, params=()):
         cur.execute("SELECT ISNULL(CAST(SCOPE_IDENTITY() AS INT), ISNULL(CAST(@@IDENTITY AS INT), 0))")
         r = cur.fetchone()
         new_id = r[0] if r else None
-        c.commit()
+        _commit(c)
         return new_id
     except pyodbc.DatabaseError as e:
         logger.error(f"Insert failed: {str(e)}")
+        mark_unit_of_work_failed(e)
         raise DatabaseError(f"Insert failed: {str(e)}")
 
 
 @contextmanager
 def db_transaction():
     """Context manager for multi-statement transactions with rollback on error.
-    Uses the per-request connection; commits/rolls back without closing it."""
+
+    Re-entrant: nested blocks join the outer transaction, and only the
+    outermost block commits. Inside the request unit of work it never commits
+    itself; a failure marks the whole request for rollback.
+    """
     conn = get_db()
+    g = _g()
+    depth = getattr(g, '_tx_depth', 0) if g is not None else 0
+    if g is not None:
+        g._tx_depth = depth + 1
     try:
         yield conn
-        conn.commit()
-        logger.debug("Transaction committed successfully")
+        if depth == 0 and not in_unit_of_work():
+            conn.commit()
+            logger.debug("Transaction committed successfully")
     except Exception as e:
-        try:
-            conn.rollback()
-            logger.debug(f"Transaction rolled back due to: {str(e)}")
-        except Exception as rb_error:
-            logger.error(f"Rollback failed: {str(rb_error)}")
+        mark_unit_of_work_failed(e)
+        if depth == 0:
+            try:
+                conn.rollback()
+                logger.debug(f"Transaction rolled back due to: {str(e)}")
+            except Exception as rb_error:
+                logger.error(f"Rollback failed: {str(rb_error)}")
         logger.error(f"Transaction error: {str(e)}")
+        # Business-rule errors (ValueError, e.g. overpayment) keep their own
+        # type and message; everything else surfaces as DatabaseError.
+        if isinstance(e, (DatabaseError, ValueError)) or depth > 0:
+            raise
         raise DatabaseError(f"Transaction failed: {str(e)}")
+    finally:
+        if g is not None:
+            g._tx_depth = depth
 
 
 def _insert_c(conn, sql, params=()):
@@ -179,6 +283,7 @@ def _insert_c(conn, sql, params=()):
         return cur.fetchone()[0]
     except pyodbc.DatabaseError as e:
         logger.error(f"_insert_c failed: {str(e)}")
+        mark_unit_of_work_failed(e)
         raise
 
 
@@ -190,6 +295,7 @@ def _execute_c(conn, sql, params=()):
         return cur.rowcount
     except pyodbc.DatabaseError as e:
         logger.error(f"_execute_c failed: {str(e)}")
+        mark_unit_of_work_failed(e)
         raise
 
 

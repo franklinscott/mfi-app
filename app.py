@@ -16,7 +16,8 @@ from config import get_config
 from logger_config import get_logger
 from db import (
     get_db, _open_connection, rows, row, scalar, execute, insert, db_transaction,
-    _insert_c, _execute_c, DatabaseError
+    _insert_c, _execute_c, DatabaseError,
+    begin_unit_of_work, end_unit_of_work, in_unit_of_work, mark_unit_of_work_failed
 )
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.exceptions import RequestEntityTooLarge
@@ -27,7 +28,8 @@ from validators import (
 )
 from utils import (
     add_months, DAYS, MONTHS, fmt_currency, fmt_date, calculate_age,
-    parse_decimal, calculate_loan_metrics, sanitize_string
+    parse_decimal, calculate_loan_metrics, sanitize_string,
+    money, loan_total_due, split_repayment, allocate_fifo_repayment
 )
 
 # Initialize Flask app
@@ -125,11 +127,38 @@ def healthz():
 
 @app.after_request
 def add_browser_headers(response):
-    """Add conservative browser headers for office LAN and mobile use."""
+    """Add conservative security headers for office LAN, cloud, and mobile use."""
     response.headers.setdefault('X-Content-Type-Options', 'nosniff')
-    response.headers.setdefault('X-Frame-Options', 'SAMEORIGIN')
-    response.headers.setdefault('Referrer-Policy', 'same-origin')
+    if request.path == '/login':
+        response.headers['X-Frame-Options'] = 'DENY'
+    else:
+        response.headers.setdefault('X-Frame-Options', 'SAMEORIGIN')
+    response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
     response.headers.setdefault('Permissions-Policy', 'geolocation=(), microphone=(), camera=(self)')
+
+    # Content Security Policy (CSP)
+    if getattr(config, 'CSP_ENABLED', True):
+        csp_frame = "'none'" if request.path == '/login' else "'self'"
+        csp = (
+            "default-src 'self'; "
+            "script-src 'self' 'unsafe-inline'; "
+            "style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data:; "
+            "font-src 'self' data:; "
+            "connect-src 'self'; "
+            f"frame-ancestors {csp_frame};"
+        )
+        response.headers.setdefault('Content-Security-Policy', csp)
+
+    # HTTP Strict Transport Security (HSTS) when on HTTPS
+    if getattr(config, 'APP_HTTPS', False) or request.is_secure or request.headers.get('X-Forwarded-Proto') == 'https':
+        response.headers.setdefault('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+
+    # Prevent client/proxy caching of authenticated and login views
+    if request.path.startswith('/login') or session.get('user_id'):
+        response.headers.setdefault('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+        response.headers.setdefault('Pragma', 'no-cache')
+
     return response
 
 # Setup logging
@@ -145,7 +174,9 @@ __all__ = ['app', 'row', 'rows', 'scalar', 'execute', 'insert', 'db_transaction'
            'is_accounting_period_locked', 'request_or_consume_approval',
            'current_company_id', 'tenant_filter',
            'add_months', 'DAYS', 'MONTHS', 'fmt_currency', 'fmt_date', 'get_db',
-           'get_company_settings', 'DatabaseError']
+           'get_company_settings', 'DatabaseError', 'LoanPaymentError',
+           'in_unit_of_work', 'mark_unit_of_work_failed',
+           'officer_scope', 'can_access', 'deny_access', 'scoped']
 
 
 # ────────────────────────────────────────────────────────────────────────────────
@@ -1110,7 +1141,94 @@ def my_officer_id():
     role = session.get('role')
     if role in ('admin', 'manager'):
         return None
-    return session.get('officer_id')
+    oid = session.get('officer_id')
+    if not oid and role == 'officer':
+        return -1   # officer user not linked to a program officer: lists show nothing
+    return oid
+
+
+# ────────────────────────────────────────────────────────────────────────────────
+# Record-level access control (officer portfolio scope)
+# ────────────────────────────────────────────────────────────────────────────────
+# Program officers may only open groups, members, loans and savings accounts in
+# groups assigned to them. Admin/manager are unrestricted; users who are not
+# linked to an officer (cashier, accountant) keep company-wide access as before.
+# Individual clients (members with no group) belong to no officer; set this to
+# False to hide them from officers as well.
+OFFICER_SEES_UNASSIGNED_CLIENTS = True
+
+_SCOPE_SQL = {
+    'group': """
+        SELECT g.program_officer_id AS officer_id, g.id AS group_id
+        FROM groups g WHERE g.id=?""",
+    'member': """
+        SELECT g.program_officer_id AS officer_id, m.group_id
+        FROM members m LEFT JOIN groups g ON g.id=m.group_id WHERE m.id=?""",
+    'loan': """
+        SELECT g.program_officer_id AS officer_id, COALESCE(la.group_id, m.group_id) AS group_id
+        FROM loan_accounts la
+        JOIN members m ON m.id=la.member_id
+        LEFT JOIN groups g ON g.id=COALESCE(la.group_id, m.group_id)
+        WHERE la.id=?""",
+    'savings': """
+        SELECT g.program_officer_id AS officer_id, m.group_id
+        FROM savings_accounts sa
+        JOIN members m ON m.id=sa.member_id
+        LEFT JOIN groups g ON g.id=m.group_id
+        WHERE sa.id=?""",
+}
+
+
+def officer_scope():
+    """None = unrestricted; an officer id = restricted to that portfolio;
+    0 = an 'officer' user not linked to any program officer (sees nothing)."""
+    role = session.get('role')
+    if role in ('admin', 'manager'):
+        return None
+    oid = session.get('officer_id')
+    if oid:
+        return int(oid)
+    return 0 if role == 'officer' else None
+
+
+def can_access(kind, obj_id):
+    """True if the current user may see/act on this record."""
+    oid = officer_scope()
+    if oid is None:
+        return True
+    try:
+        obj_id = int(obj_id)
+    except (TypeError, ValueError):
+        return False
+    r = row(_SCOPE_SQL[kind], (obj_id,))
+    if r is None:
+        return True          # not found: let the route show its normal "not found"
+    if r.get('group_id') is None:
+        return bool(oid) and OFFICER_SEES_UNASSIGNED_CLIENTS
+    return oid != 0 and r.get('officer_id') is not None and int(r['officer_id']) == oid
+
+
+def deny_access(kind, obj_id):
+    log_action('ACCESS_DENIED', f"{session.get('username')} tried {request.method} "
+                                f"{request.path} ({kind} #{obj_id}) outside their portfolio")
+    logger.warning(f"Access denied: {session.get('username')} -> {kind} #{obj_id} ({request.path})")
+    return render_template('403.html'), 403
+
+
+def scoped(kind, arg='id'):
+    """Route decorator: 403 unless the record named by `arg` (URL part, query
+    string or form field) is inside the user's portfolio."""
+    def decorator(f):
+        @wraps(f)
+        def wrapper(*args, **kwargs):
+            value = kwargs.get(arg)
+            if value is None:
+                value = request.values.get(arg)
+            if value not in (None, '') and not can_access(kind, value):
+                return deny_access(kind, value)
+            return f(*args, **kwargs)
+        return wrapper
+    return decorator
 
 
 def is_accounting_period_locked(trans_date):
@@ -1147,7 +1265,12 @@ def request_or_consume_approval(action_type, target_type, target_id, summary, pa
         if existing['requested_by'] == session.get('username') and session.get('role') not in ('admin',):
             flash('Approval exists but must be executed by a different authorized user.', 'danger')
             return False
-        execute("UPDATE approval_requests SET used_at=GETDATE() WHERE id=?", (existing['id'],))
+        claimed = execute(
+            "UPDATE approval_requests SET used_at=GETDATE() WHERE id=? AND used_at IS NULL",
+            (existing['id'],))
+        if not claimed:
+            flash('This approval was already used by another request.', 'danger')
+            return False
         log_action('approval_used', f'{action_type} #{existing["id"]}: {summary}')
         return True
 
@@ -1172,131 +1295,86 @@ def request_or_consume_approval(action_type, target_type, target_id, summary, pa
     return False
 
 
-def _auto_post(dr_code, cr_code, amount, entry_date, reference, description, conn=None, strict=False):
-    """Create a balanced double-entry GL posting. Never raises — logs and returns on failure."""
+class LoanPaymentError(ValueError):
+    """Raised when a repayment cannot be applied (bad amount, overpayment)."""
+
+
+def _auto_post(dr_code, cr_code, amount, entry_date, reference, description, conn=None,
+               strict=True, dedupe=False):
+    """Create a balanced double-entry GL posting and return the journal entry id.
+
+    strict=True (default): any failure raises and marks the request for rollback,
+    so the sub-ledger change that triggered the posting is not saved either.
+    dedupe=False (default): every call posts. The old content-based duplicate
+    check (same reference/description/date/amount) silently dropped genuine
+    repeat transactions; pass dedupe=True only where the reference is unique
+    to one business event and a retry must not double-post.
+    """
     try:
-        if not amount or float(amount) <= 0:
-            return
+        amt = money(amount)
+        if amt <= 0:
+            return None
         ref = str(reference)[:50]
         memo = str(description)[:299]
-        amt = round(float(amount), 2)
         dr = row("SELECT id FROM gl_accounts WHERE code=? AND is_active=1", (dr_code,))
         cr = row("SELECT id FROM gl_accounts WHERE code=? AND is_active=1", (cr_code,))
         if not dr or not cr:
-            msg = f"Auto-post skipped: account {dr_code} or {cr_code} not in COA"
-            logger.warning(msg)
-            if strict:
-                raise DatabaseError(msg)
-            return
-        existing = scalar("""
-            SELECT TOP 1 je.id
-            FROM journal_entries je
-            JOIN journal_lines dl ON dl.entry_id=je.id AND dl.account_id=? AND dl.debit=?
-            JOIN journal_lines cl ON cl.entry_id=je.id AND cl.account_id=? AND cl.credit=?
-            WHERE je.reference=? AND je.description=? AND je.entry_date=?
-            ORDER BY je.id DESC
-        """, (dr['id'], amt, cr['id'], amt, ref, memo, entry_date))
-        if existing:
-            return existing
+            raise DatabaseError(f"GL account {dr_code if not dr else cr_code} is missing or inactive in the chart of accounts")
+        if dedupe:
+            existing = scalar("""
+                SELECT TOP 1 je.id
+                FROM journal_entries je
+                JOIN journal_lines dl ON dl.entry_id=je.id AND dl.account_id=? AND dl.debit=?
+                JOIN journal_lines cl ON cl.entry_id=je.id AND cl.account_id=? AND cl.credit=?
+                WHERE je.reference=? AND je.description=? AND je.entry_date=?
+                ORDER BY je.id DESC
+            """, (dr['id'], amt, cr['id'], amt, ref, memo, entry_date))
+            if existing:
+                return existing
 
-        if conn is not None:
-            eid = _insert_c(
-                conn,
-                "INSERT INTO journal_entries(entry_date,reference,description,created_by) VALUES(?,?,?,?)",
-                (entry_date, ref, memo, 'SYSTEM')
-            )
-            _insert_c(conn, "INSERT INTO journal_lines(entry_id,account_id,debit,credit,memo) VALUES(?,?,?,?,?)",
-                      (eid, dr['id'], amt, 0, memo[:199]))
-            _insert_c(conn, "INSERT INTO journal_lines(entry_id,account_id,debit,credit,memo) VALUES(?,?,?,?,?)",
-                      (eid, cr['id'], 0, amt, memo[:199]))
-        else:
-            eid = insert(
-                "INSERT INTO journal_entries(entry_date,reference,description,created_by) VALUES(?,?,?,?)",
-                (entry_date, ref, memo, 'SYSTEM')
-            )
-            insert("INSERT INTO journal_lines(entry_id,account_id,debit,credit,memo) VALUES(?,?,?,?,?)",
-                   (eid, dr['id'], amt, 0, memo[:199]))
-            insert("INSERT INTO journal_lines(entry_id,account_id,debit,credit,memo) VALUES(?,?,?,?,?)",
-                   (eid, cr['id'], 0, amt, memo[:199]))
+        ins = (lambda sql, p: _insert_c(conn, sql, p)) if conn is not None else insert
+        eid = ins("INSERT INTO journal_entries(entry_date,reference,description,created_by) VALUES(?,?,?,?)",
+                  (entry_date, ref, memo, 'SYSTEM'))
+        ins("INSERT INTO journal_lines(entry_id,account_id,debit,credit,memo) VALUES(?,?,?,?,?)",
+            (eid, dr['id'], amt, 0, memo[:199]))
+        ins("INSERT INTO journal_lines(entry_id,account_id,debit,credit,memo) VALUES(?,?,?,?,?)",
+            (eid, cr['id'], 0, amt, memo[:199]))
         return eid
     except Exception as e:
-        logger.error(f"_auto_post failed ({dr_code}→{cr_code}, {amount}): {str(e)}")
+        logger.error(f"_auto_post failed ({dr_code}->{cr_code}, {amount}, ref {reference}): {e}")
         if strict:
+            mark_unit_of_work_failed(f"GL posting failed: {e}")
             raise
+        return None
 
 
-def _apply_loan_repayment(loan_id, loan, amount, rdate, desc, debit_gl_code='1001'):
-    """Apply a cash payment to a loan, filling earliest pending installments first."""
-    if debit_gl_code == '1001':
-        desc_l = str(desc or '').lower()
-        if 'security' in desc_l and 'offset' in desc_l:
-            debit_gl_code = '2002'
-        elif 'savings' in desc_l and 'offset' in desc_l:
-            debit_gl_code = '2001'
-    remaining = amount
-    pending = rows("""
-        SELECT * FROM loan_schedule WHERE loan_id=? AND status != 1
-        ORDER BY installment_no
-    """, (loan_id,))
-    
-    for s in pending:
-        if remaining <= 0:
-            break
-        due_amt = float(s['installment_amount']) - float(s['paid_amount'])
-        applied = min(remaining, due_amt)
-        new_paid = float(s['paid_amount']) + applied
-        new_status = 1 if new_paid >= float(s['installment_amount']) else 2
-        execute("""
-            UPDATE loan_schedule SET paid_amount=?, status=?,
-              paid_date=CASE WHEN ?=1 THEN ? ELSE paid_date END
-            WHERE id=?
-        """, (new_paid, new_status, new_status, rdate, s['id']))
-        remaining -= applied
-
-    total_paid = float(scalar("SELECT ISNULL(SUM(paid_amount),0) FROM loan_schedule WHERE loan_id=?", (loan_id,)) or 0)
-    disbursed = float(loan.get('disbursed_amount') or 0)
-    interest = float(loan.get('interest_rate') or 0)
-    total_due = disbursed + disbursed * interest / 100
-    outstanding = max(0, total_due - total_paid)
-    overdue_amt = scalar("""
-        SELECT ISNULL(SUM(installment_amount - paid_amount), 0) FROM loan_schedule
-        WHERE loan_id=? AND due_date < GETDATE() AND status != 1
-    """, (loan_id,))
-    all_pending = int(scalar("SELECT COUNT(*) FROM loan_schedule WHERE loan_id=? AND status != 1", (loan_id,)) or 0)
-    new_status = 2 if all_pending == 0 else 1
-    execute("UPDATE loan_accounts SET outstanding=?, overdue_amount=?, status=? WHERE id=?",
-            (outstanding, overdue_amt or 0, new_status, loan_id))
-    insert("""
-        INSERT INTO loan_transactions(loan_id, trans_date, credit, description, created_by)
-        VALUES(?,?,?,?,?)
-    """, (loan_id, rdate, amount, desc, session.get('username', 'system')))
-
-    # ── GL auto-posting (BoG double-entry) ───────────────────────────────────
-    # Split payment proportionally into principal (reduces loan receivable)
-    # and interest income using flat-rate ratio.
-    _disbursed = float(loan.get('disbursed_amount') or 0)
-    _rate      = float(loan.get('interest_rate') or 0)
-    _total_due = _disbursed * (1 + _rate / 100) if _disbursed else 0
-    _loan_acct = '1102' if loan.get('loan_type') == 'INDIVIDUAL' else '1101'
-    _int_acct  = '4002' if loan.get('loan_type') == 'INDIVIDUAL' else '4001'
-    _ref       = f'LN{loan_id}'
-    if _total_due > 0:
-        _principal = round(float(amount) * _disbursed / _total_due, 2)
-        _interest  = round(float(amount) - _principal, 2)
-    else:
-        _principal = float(amount)
-        _interest  = 0.0
-    if _principal > 0:
-        _auto_post(debit_gl_code, _loan_acct, _principal, rdate, _ref,
-                   f'Loan repayment principal — Loan #{loan_id}')
-    if _interest > 0:
-        _auto_post(debit_gl_code, _int_acct, _interest, rdate, _ref,
-                   f'Interest income — Loan #{loan_id}')
+def _loan_accounts(loan):
+    individual = str(loan.get('loan_type') or '').upper() == 'INDIVIDUAL'
+    return ('1102', '4002') if individual else ('1101', '4001')
 
 
-# ────────────────────────────────────────────────────────────────────────────────
-def _apply_loan_repayment(loan_id, loan, amount, rdate, desc, debit_gl_code='1001'):
-    """Apply repayment atomically: schedule, loan balance, transaction and GL posting."""
+def _loan_total_due(loan):
+    return loan_total_due(loan.get('disbursed_amount'), loan.get('service_charge'),
+                          loan.get('interest_rate'))
+
+
+def _apply_loan_repayment(loan_id, loan, amount, rdate, desc, debit_gl_code='1001',
+                          collection_batch_id=None, allow_overpayment=False,
+                          gl_label='Loan repayment'):
+    """Apply one repayment atomically: schedule, loan balance, transaction and GL.
+
+    * Money is Decimal throughout (no float drift between sub-ledger and GL).
+    * Schedule rows are locked (UPDLOCK) so two cashiers cannot double-apply.
+    * Payment above the unpaid schedule is refused (LoanPaymentError) unless
+      allow_overpayment=True, instead of being silently absorbed.
+    * Principal/interest split uses the loan's contractual total due
+      (disbursed + service_charge), the same basis as the reconciliation screen.
+
+    Returns dict(txn_id, principal, interest).
+    """
+    amount = money(amount)
+    if amount <= 0:
+        raise LoanPaymentError('Repayment amount must be greater than zero.')
     if debit_gl_code == '1001':
         desc_l = str(desc or '').lower()
         if 'security' in desc_l and 'offset' in desc_l:
@@ -1305,71 +1383,61 @@ def _apply_loan_repayment(loan_id, loan, amount, rdate, desc, debit_gl_code='100
             debit_gl_code = '2001'
 
     with db_transaction() as c:
-        remaining = float(amount)
         pending = rows("""
-            SELECT * FROM loan_schedule WHERE loan_id=? AND status != 1
+            SELECT id, installment_no, installment_amount, paid_amount
+            FROM loan_schedule WITH (UPDLOCK, ROWLOCK)
+            WHERE loan_id=? AND status != 1
             ORDER BY installment_no
         """, (loan_id,))
+        unpaid = sum((money(s['installment_amount']) - money(s['paid_amount']) for s in pending), money(0))
+        if amount > unpaid and not allow_overpayment:
+            raise LoanPaymentError(
+                f'Payment {amount:,.2f} is more than the unpaid balance {unpaid:,.2f} on Loan #{loan_id}.')
 
-        for s in pending:
-            if remaining <= 0:
-                break
-            due_amt = float(s['installment_amount']) - float(s['paid_amount'])
-            applied = min(remaining, due_amt)
-            new_paid = float(s['paid_amount']) + applied
-            new_status = 1 if new_paid >= float(s['installment_amount']) else 2
+        for a in allocate_fifo_repayment(pending, amount):
             _execute_c(c, """
                 UPDATE loan_schedule SET paid_amount=?, status=?,
                   paid_date=CASE WHEN ?=1 THEN ? ELSE paid_date END
                 WHERE id=?
-            """, (new_paid, new_status, new_status, rdate, s['id']))
-            remaining -= applied
+            """, (a['new_paid'], a['status'], a['status'], rdate, a['id']))
 
-        total_paid = float(scalar("""
-            SELECT ISNULL(SUM(paid_amount),0)
-            FROM loan_schedule WHERE loan_id=?
-        """, (loan_id,)) or 0)
-        disbursed = float(loan.get('disbursed_amount') or 0)
-        interest_rate = float(loan.get('interest_rate') or 0)
-        total_due = disbursed + disbursed * interest_rate / 100
-        outstanding = max(0, total_due - total_paid)
-        overdue_amt = scalar("""
+        remaining = money(scalar("""
+            SELECT ISNULL(SUM(installment_amount - paid_amount),0)
+            FROM loan_schedule WHERE loan_id=? AND status != 1
+        """, (loan_id,)))
+        overdue_amt = money(scalar("""
             SELECT ISNULL(SUM(installment_amount - paid_amount), 0)
             FROM loan_schedule
             WHERE loan_id=? AND due_date < GETDATE() AND status != 1
-        """, (loan_id,))
-        all_pending = int(scalar("""
-            SELECT COUNT(*) FROM loan_schedule WHERE loan_id=? AND status != 1
-        """, (loan_id,)) or 0)
-        new_status = 2 if all_pending == 0 else 1
+        """, (loan_id,)))
+        new_status = 2 if remaining <= 0 else 1
         _execute_c(c, """
             UPDATE loan_accounts SET outstanding=?, overdue_amount=?, status=?
             WHERE id=?
-        """, (outstanding, overdue_amt or 0, new_status, loan_id))
-        txn_id = _insert_c(c, """
-            INSERT INTO loan_transactions(loan_id, trans_date, credit, description, created_by)
-            VALUES(?,?,?,?,?)
-        """, (loan_id, rdate, amount, desc, session.get('username', 'system')))
+        """, (max(remaining, money(0)), overdue_amt, new_status, loan_id))
 
-        repay_total_due = disbursed * (1 + interest_rate / 100) if disbursed else 0
-        loan_acct = '1102' if loan.get('loan_type') == 'INDIVIDUAL' else '1101'
-        int_acct = '4002' if loan.get('loan_type') == 'INDIVIDUAL' else '4001'
-        if repay_total_due > 0:
-            principal = round(float(amount) * disbursed / repay_total_due, 2)
-            interest_part = round(float(amount) - principal, 2)
+        if collection_batch_id is not None:
+            txn_id = _insert_c(c, """
+                INSERT INTO loan_transactions(loan_id, trans_date, credit, description, created_by, collection_batch_id)
+                VALUES(?,?,?,?,?,?)
+            """, (loan_id, rdate, amount, desc, session.get('username', 'system'), collection_batch_id))
         else:
-            principal = float(amount)
-            interest_part = 0.0
+            txn_id = _insert_c(c, """
+                INSERT INTO loan_transactions(loan_id, trans_date, credit, description, created_by)
+                VALUES(?,?,?,?,?)
+            """, (loan_id, rdate, amount, desc, session.get('username', 'system')))
+
+        loan_acct, int_acct = _loan_accounts(loan)
+        split = split_repayment(amount, loan.get('disbursed_amount'), _loan_total_due(loan))
         ref = f'LN{loan_id}-T{txn_id}'
-
-        if principal > 0:
-            _auto_post(debit_gl_code, loan_acct, principal, rdate, ref,
-                       f'Loan repayment principal - Loan #{loan_id}', conn=c, strict=True)
-        if interest_part > 0:
-            _auto_post(debit_gl_code, int_acct, interest_part, rdate, ref,
-                       f'Interest income - Loan #{loan_id}', conn=c, strict=True)
+        _auto_post(debit_gl_code, loan_acct, split['principal'], rdate, ref,
+                   f'{gl_label} principal - Loan #{loan_id}', conn=c)
+        _auto_post(debit_gl_code, int_acct, split['interest'], rdate, ref,
+                   f'{gl_label} interest - Loan #{loan_id}', conn=c)
+    return {'txn_id': txn_id, 'principal': split['principal'], 'interest': split['interest']}
 
 
+# ────────────────────────────────────────────────────────────────────────────────
 # Template Filters & Context
 # ────────────────────────────────────────────────────────────────────────────────
 
@@ -1431,6 +1499,8 @@ def before_request():
     if 'company_id' not in session:
         session['company_id'] = 1
     g.company_id = int(session.get('company_id') or 1)
+    if _needs_unit_of_work():
+        begin_unit_of_work()
     try:
         cur = get_db().cursor()
         cur.execute("EXEC sp_set_session_context @key=N'company_id', @value=?", (g.company_id,))
@@ -1463,6 +1533,55 @@ def before_request():
                 pass
         session['_last_active'] = datetime.now(timezone.utc).isoformat()
 
+
+
+# ────────────────────────────────────────────────────────────────────────────────
+# One database transaction per state-changing request
+# ────────────────────────────────────────────────────────────────────────────────
+# Endpoints that manage their own connections/transactions (backup, restore,
+# bulk import) or must persist even on failure (login lockout counters).
+UOW_EXEMPT_ENDPOINTS = {'login', 'logout', 'static', 'admin_backup'}
+UOW_EXEMPT_MODULES = {'routes.import_data'}
+
+
+def _needs_unit_of_work():
+    if request.method not in ('POST', 'PUT', 'PATCH', 'DELETE'):
+        return False
+    ep = request.endpoint
+    if not ep or ep in UOW_EXEMPT_ENDPOINTS:
+        return False
+    view = app.view_functions.get(ep)
+    if view is not None and getattr(view, '__module__', '') in UOW_EXEMPT_MODULES:
+        return False
+    return True
+
+
+@app.after_request
+def finish_unit_of_work(response):
+    if not in_unit_of_work():
+        return response
+    from db import unit_of_work_failed
+    failed = unit_of_work_failed() or response.status_code >= 500
+    try:
+        committed = end_unit_of_work(commit=not failed)
+    except DatabaseError as e:
+        flash(f'Nothing was saved - the database could not commit the transaction: {e}', 'danger')
+        return redirect(request.referrer or url_for('dashboard'))
+    if failed and response.status_code < 500:
+        reason = getattr(g, '_uow_fail_reason', None) or 'a posting failed'
+        flash(f'Nothing was saved for this action because {reason}. '
+              'The member balances and the ledger are unchanged.', 'danger')
+    return response
+
+
+@app.teardown_request
+def abort_unit_of_work(exception=None):
+    """Unhandled exception: make sure nothing from this request is kept."""
+    if in_unit_of_work():
+        try:
+            end_unit_of_work(commit=False)
+        except Exception:
+            pass
 
 # ────────────────────────────────────────────────────────────────────────────────
 # Import Routes

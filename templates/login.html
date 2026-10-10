@@ -37,18 +37,35 @@
       <div class="alert alert-{{ category }} py-2 small">{{ msg }}</div>
     {% endfor %}
   {% endwith %}
-  <form method="post">
+  <form method="post" id="loginForm">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="mb-3">
-      <label class="form-label fw-semibold">Username</label>
-      <input name="username" type="text" class="form-control" autofocus required>
+      <label class="form-label fw-semibold" for="usernameInput">Username</label>
+      <input name="username" id="usernameInput" type="text" class="form-control"
+             autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"
+             autofocus required>
     </div>
-    <div class="mb-4">
-      <label class="form-label fw-semibold">Password</label>
-      <input name="password" type="password" class="form-control" required>
+    <div class="mb-3">
+      <label class="form-label fw-semibold" for="passwordInput">Password</label>
+      <div class="input-group">
+        <input name="password" id="passwordInput" type="password" class="form-control"
+               autocomplete="current-password" required>
+        <button class="btn btn-outline-secondary" type="button" id="togglePasswordBtn"
+                title="Show or hide password" aria-label="Toggle password visibility">
+          <i class="bi bi-eye" id="togglePasswordIcon"></i>
+        </button>
+      </div>
+      <div id="capsLockWarning" class="form-text text-warning d-none mt-1">
+        <i class="bi bi-exclamation-triangle me-1"></i><strong>Caps Lock</strong> is ON
+      </div>
     </div>
-    <button type="submit" class="btn btn-primary w-100 fw-semibold">
-      <i class="bi bi-box-arrow-in-right me-1"></i> Sign In
+    <div class="mb-3 form-check">
+      <input type="checkbox" class="form-check-input" id="rememberMe" name="remember_me" value="1">
+      <label class="form-check-label text-muted small" for="rememberMe">Remember me on this device</label>
+    </div>
+    <button type="submit" id="submitBtn" class="btn btn-primary w-100 fw-semibold">
+      <span id="submitSpinner" class="spinner-border spinner-border-sm me-2 d-none" role="status" aria-hidden="true"></span>
+      <span id="submitText"><i class="bi bi-box-arrow-in-right me-1"></i> Sign In</span>
     </button>
   </form>
   <div class="text-center text-muted small mt-3">
@@ -56,5 +73,64 @@
   </div>
 </div>
 <script src="{{ url_for('static', filename='js/bootstrap.bundle.min.js') }}"></script>
+<script>
+  (function() {
+    const passwordInput = document.getElementById('passwordInput');
+    const togglePasswordBtn = document.getElementById('togglePasswordBtn');
+    const togglePasswordIcon = document.getElementById('togglePasswordIcon');
+    const capsLockWarning = document.getElementById('capsLockWarning');
+    const loginForm = document.getElementById('loginForm');
+    const submitBtn = document.getElementById('submitBtn');
+    const submitSpinner = document.getElementById('submitSpinner');
+    const submitText = document.getElementById('submitText');
+
+    // Password visibility toggle
+    if (togglePasswordBtn && passwordInput) {
+      togglePasswordBtn.addEventListener('click', function() {
+        const isPassword = passwordInput.getAttribute('type') === 'password';
+        passwordInput.setAttribute('type', isPassword ? 'text' : 'password');
+        togglePasswordIcon.classList.toggle('bi-eye', !isPassword);
+        togglePasswordIcon.classList.toggle('bi-eye-slash', isPassword);
+        togglePasswordBtn.setAttribute('aria-label', isPassword ? 'Hide password' : 'Show password');
+      });
+    }
+
+    // Caps Lock indicator
+    function checkCapsLock(event) {
+      if (event.getModifierState && capsLockWarning) {
+        if (event.getModifierState('CapsLock')) {
+          capsLockWarning.classList.remove('d-none');
+        } else {
+          capsLockWarning.classList.add('d-none');
+        }
+      }
+    }
+    if (passwordInput) {
+      passwordInput.addEventListener('keydown', checkCapsLock);
+      passwordInput.addEventListener('keyup', checkCapsLock);
+      passwordInput.addEventListener('blur', function() {
+        if (capsLockWarning) capsLockWarning.classList.add('d-none');
+      });
+    }
+
+    // Prevent double submissions and show loading indicator
+    if (loginForm && submitBtn) {
+      loginForm.addEventListener('submit', function(e) {
+        if (!loginForm.checkValidity()) {
+          return;
+        }
+        submitBtn.disabled = true;
+        if (submitSpinner) submitSpinner.classList.remove('d-none');
+        if (submitText) submitText.textContent = ' Signing In...';
+        // Fallback: re-enable after 15s in case of network freeze
+        setTimeout(function() {
+          submitBtn.disabled = false;
+          if (submitSpinner) submitSpinner.classList.add('d-none');
+          if (submitText) submitText.innerHTML = '<i class="bi bi-box-arrow-in-right me-1"></i> Sign In';
+        }, 15000);
+      });
+    }
+  })();
+</script>
 </body>
 </html>

@@ -5,11 +5,27 @@ from datetime import date, datetime, timezone
 from validators import validate_password_strength, ValidationError
 from collections import defaultdict
 from time import time
+from urllib.parse import urlparse, urljoin
 
 # In-memory login rate limiter: ip → list of failure timestamps
 _fail_log = defaultdict(list)
 _MAX_ATTEMPTS = 5
 _WINDOW_SECS  = 600   # 10 minutes
+
+# Pre-computed dummy hash to prevent timing attacks / username enumeration
+_DUMMY_HASH = generate_password_hash('__mfi_timing_mitigation_dummy_password__')
+
+
+def _is_safe_url(target):
+    """Ensure redirect target is a safe relative path on the same host."""
+    if not target:
+        return False
+    # Disallow protocol-relative URLs (//attacker.com) and backslash tricks
+    if target.startswith('//') or target.startswith('\\\\') or '\\' in target:
+        return False
+    ref_url = urlparse(request.host_url)
+    test_url = urlparse(urljoin(request.host_url, target))
+    return test_url.scheme in ('http', 'https') and ref_url.netloc == test_url.netloc
 
 
 def _is_locked(ip):
@@ -30,7 +46,8 @@ def login():
         if _is_locked(ip):
             flash('Too many failed attempts. Please wait 10 minutes before trying again.', 'danger')
             return render_template('login.html')
-        username = request.form['username'].strip()
+        username = request.form.get('username', '').strip()
+        password = request.form.get('password', '')
         try:
             u = row("SELECT * FROM users WHERE username=? AND is_active=1", (username,))
         except Exception as e:
@@ -39,14 +56,22 @@ def login():
         if u and u.get('locked_until') and u['locked_until'] > datetime.now():
             flash(f'Account is locked until {u["locked_until"]}. Ask an administrator to reset the password if urgent.', 'danger')
             return render_template('login.html')
-        if u and check_password_hash(u['password_hash'], request.form['password']):
+
+        # Constant-time password check: prevent username enumeration via timing discrepancy
+        if u:
+            is_valid_pw = check_password_hash(u['password_hash'], password)
+        else:
+            check_password_hash(_DUMMY_HASH, password)
+            is_valid_pw = False
+
+        if u and is_valid_pw:
             _fail_log.pop(ip, None)   # clear failures on success
             try:
                 execute("UPDATE users SET failed_login_count=0, locked_until=NULL, last_login_at=GETDATE() WHERE id=?", (u['id'],))
             except Exception:
                 pass
             session.clear()
-            session.permanent     = True
+            session.permanent     = bool(request.form.get('remember_me'))
             session['user_id']    = u['id']
             session['username']   = u['username']
             session['full_name']  = u['full_name'] or u['username']
@@ -54,19 +79,28 @@ def login():
             session['officer_id'] = u.get('officer_id')
             session['company_id'] = int(u.get('company_id') or 1)
             session['_last_active'] = datetime.now(timezone.utc).isoformat()
+            log_action('USER_LOGIN', f"User '{u['username']}' logged in from IP {ip}")
+
             force_change = bool(u.get('force_password_change')) or check_password_hash(u['password_hash'], 'admin123')
             if force_change:
                 session['force_password_change'] = True
                 flash('Change the initial password before using the system.', 'warning')
                 return redirect(url_for('profile'))
-            return redirect(request.args.get('next') or url_for('dashboard'))
+
+            next_url = request.args.get('next')
+            if next_url and _is_safe_url(next_url):
+                return redirect(next_url)
+            return redirect(url_for('dashboard'))
+
         _record_fail(ip)
         remaining = _MAX_ATTEMPTS - len(_fail_log[ip])
+        log_action('LOGIN_FAILED', f"Failed login attempt for user '{username}' from IP {ip}")
         if u:
             try:
                 new_count = int(u.get('failed_login_count') or 0) + 1
                 if new_count >= _MAX_ATTEMPTS:
                     execute("UPDATE users SET failed_login_count=?, locked_until=DATEADD(minute,10,GETDATE()) WHERE id=?", (new_count, u['id']))
+                    log_action('ACCOUNT_LOCKED', f"Account '{username}' locked for 10 minutes due to {new_count} consecutive failed attempts from IP {ip}")
                 else:
                     execute("UPDATE users SET failed_login_count=? WHERE id=?", (new_count, u['id']))
             except Exception:
@@ -77,6 +111,9 @@ def login():
 
 @app.route('/logout')
 def logout():
+    uname = session.get('username')
+    if uname:
+        log_action('USER_LOGOUT', f"User '{uname}' logged out")
     session.clear()
     return redirect(url_for('login'))
 

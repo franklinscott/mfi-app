@@ -11,6 +11,14 @@ def client(app):
     return app.test_client()
 
 
+@pytest.fixture(autouse=True)
+def reset_rate_limiter():
+    from routes.auth import _fail_log
+    _fail_log.clear()
+    yield
+    _fail_log.clear()
+
+
 class TestLoginPage:
     def test_login_page_loads(self, client):
         rv = client.get('/login')
@@ -62,6 +70,94 @@ class TestLoginPage:
                              data={'username': 'x', 'password': 'x'},
                              follow_redirects=True)
         assert b'Too many' in rv.data or b'wait' in rv.data
+
+    def test_login_open_redirect_prevented(self, client):
+        fake_user = {
+            'id': 1, 'username': 'admin', 'full_name': 'Admin',
+            'role': 'admin', 'officer_id': None,
+            'password_hash': generate_password_hash('Admin123'),
+        }
+        with patch('routes.auth.row') as mock_row:
+            mock_row.return_value = fake_user
+            rv = client.post('/login?next=https://evil.com/phish',
+                             data={'username': 'admin', 'password': 'Admin123'},
+                             follow_redirects=False)
+        assert rv.status_code == 302
+        assert 'evil.com' not in rv.headers.get('Location', '')
+        assert rv.headers.get('Location') in ('/', 'http://localhost/')
+
+    def test_login_protocol_relative_redirect_prevented(self, client):
+        fake_user = {
+            'id': 1, 'username': 'admin', 'full_name': 'Admin',
+            'role': 'admin', 'officer_id': None,
+            'password_hash': generate_password_hash('Admin123'),
+        }
+        with patch('routes.auth.row') as mock_row:
+            mock_row.return_value = fake_user
+            rv = client.post('/login?next=//attacker.com/steal',
+                             data={'username': 'admin', 'password': 'Admin123'},
+                             follow_redirects=False)
+        assert rv.status_code == 302
+        assert 'attacker.com' not in rv.headers.get('Location', '')
+
+    def test_login_safe_relative_redirect_allowed(self, client):
+        fake_user = {
+            'id': 1, 'username': 'admin', 'full_name': 'Admin',
+            'role': 'admin', 'officer_id': None,
+            'password_hash': generate_password_hash('Admin123'),
+        }
+        with patch('routes.auth.row') as mock_row:
+            mock_row.return_value = fake_user
+            rv = client.post('/login?next=/reports',
+                             data={'username': 'admin', 'password': 'Admin123'},
+                             follow_redirects=False)
+        assert rv.status_code == 302
+        assert rv.headers.get('Location') in ('/reports', 'http://localhost/reports')
+
+    def test_login_remember_me(self, client):
+        fake_user = {
+            'id': 1, 'username': 'admin', 'full_name': 'Admin',
+            'role': 'admin', 'officer_id': None,
+            'password_hash': generate_password_hash('Admin123'),
+        }
+        with patch('routes.auth.row') as mock_row:
+            mock_row.return_value = fake_user
+            # Without remember_me
+            client.post('/login', data={'username': 'admin', 'password': 'Admin123'})
+            with client.session_transaction() as sess:
+                assert not sess.permanent
+            # With remember_me
+            client.post('/login', data={'username': 'admin', 'password': 'Admin123', 'remember_me': '1'})
+            with client.session_transaction() as sess:
+                assert sess.permanent
+
+    def test_login_audit_logs(self, client):
+        fake_user = {
+            'id': 1, 'username': 'admin', 'full_name': 'Admin',
+            'role': 'admin', 'officer_id': None,
+            'password_hash': generate_password_hash('Admin123'),
+        }
+        with patch('routes.auth.row') as mock_row, patch('routes.auth.log_action') as mock_log:
+            mock_row.return_value = fake_user
+            client.post('/login', data={'username': 'admin', 'password': 'Admin123'})
+            assert any(call[0][0] == 'USER_LOGIN' for call in mock_log.call_args_list)
+
+        with patch('routes.auth.row') as mock_row, patch('routes.auth.log_action') as mock_log:
+            mock_row.return_value = None
+            client.post('/login', data={'username': 'unknown', 'password': 'BadPassword'})
+            assert any(call[0][0] == 'LOGIN_FAILED' for call in mock_log.call_args_list)
+
+
+class TestSecurityHeaders:
+    def test_login_security_headers(self, client):
+        rv = client.get('/login')
+        assert rv.status_code == 200
+        assert rv.headers.get('X-Frame-Options') == 'DENY'
+        assert rv.headers.get('X-Content-Type-Options') == 'nosniff'
+        assert 'Content-Security-Policy' in rv.headers
+        assert 'frame-ancestors \'none\'' in rv.headers['Content-Security-Policy']
+        assert 'no-store' in rv.headers.get('Cache-Control', '')
+
 
 
 class TestLogout:

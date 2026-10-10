@@ -47,6 +47,7 @@
               <form method="post" action="{{ url_for('journal_reverse', id=e.id) }}"
                     class="d-flex gap-1"
                     onsubmit="return confirm('Reverse journal entry #{{ e.id }}? This posts an opposite journal and keeps the audit trail.')">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="date" name="entry_date" class="form-control form-control-sm"
                        value="{{ today }}" style="width:130px">
                 <input name="reason" class="form-control form-control-sm"

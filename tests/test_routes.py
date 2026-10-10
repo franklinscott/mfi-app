@@ -146,3 +146,31 @@ class TestPasswordValidator:
         from validators import validate_password_strength, ValidationError
         with pytest.raises(ValidationError):
             validate_password_strength('')
+
+
+class TestJournalEntries:
+    def test_journal_list_loads_successfully(self, client):
+        _login_session(client, role='accountant')
+        rv = client.get('/accounts/journal/list')
+        assert rv.status_code == 200
+        assert b'Journal Entries' in rv.data
+
+    def test_journal_form_loads_successfully(self, client):
+        _login_session(client, role='accountant')
+        rv = client.get('/accounts/journal')
+        assert rv.status_code == 200
+        assert b'New Journal Entry' in rv.data
+        assert b'csrf_token' in rv.data
+
+    def test_journal_entry_unbalanced_rejected(self, client):
+        _login_session(client, role='accountant')
+        with patch('routes.accounts.rows') as mock_rows:
+            mock_rows.return_value = [{'id': 1, 'code': '1000', 'name': 'Cash'}]
+            rv = client.post('/accounts/journal', data={
+                'entry_date': '2026-09-19',
+                'account_id': ['1', '1'],
+                'debit': ['100', '0'],
+                'credit': ['0', '50'],
+            }, follow_redirects=True)
+            assert b'not balanced' in rv.data
+
