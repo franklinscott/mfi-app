@@ -1,6 +1,21 @@
 from app import app, row, rows, scalar, execute, insert, log_action, login_required, admin_required, manager_required, my_officer_id, DAYS, _auto_post, scoped, can_access, deny_access
-from flask import render_template, request, redirect, url_for, session, flash
+from flask import render_template, request, redirect, url_for, session, flash, send_from_directory, abort
 from datetime import date, datetime
+import os
+import re
+
+
+_PHOTO_FILENAME_RE = re.compile(r'^member_(\d+)\.(?:jpg|jpeg|png)$', re.IGNORECASE)
+_DOC_RELATIVE_RE = re.compile(r'^member_documents/(\d+)/[^/\\]+$')
+
+
+def _image_extension(img_bytes):
+    """Return the real image extension from file signatures, or None."""
+    if img_bytes.startswith(b'\xff\xd8\xff'):
+        return 'jpg'
+    if img_bytes.startswith(b'\x89PNG\r\n\x1a\n'):
+        return 'png'
+    return None
 
 
 def _member_fields(form):
@@ -669,18 +684,21 @@ def member_move(id):
 @login_required
 @scoped('member')
 def member_photo(id):
-    import base64, os
+    import base64
     data_url = request.form.get('photo_data', '')
     if not data_url.startswith('data:image/') or ',' not in data_url:
         flash('Invalid photo data.', 'danger')
         return redirect(url_for('member_view', id=id))
     try:
-        header, encoded = data_url.split(',', 1)
+        _header, encoded = data_url.split(',', 1)
         img_bytes = base64.b64decode(encoded)
     except Exception:
         flash('Photo could not be decoded. Please capture or upload again.', 'danger')
         return redirect(url_for('member_view', id=id))
-    ext      = 'jpg' if 'jpeg' in header or 'jpg' in header else 'png'
+    ext = _image_extension(img_bytes)
+    if not ext:
+        flash('That file is not a JPEG or PNG image.', 'danger')
+        return redirect(url_for('member_view', id=id))
     filename = f'member_{id}.{ext}'
     photo_dir = os.path.join(app.root_path, 'static', 'member_photos')
     os.makedirs(photo_dir, exist_ok=True)
@@ -691,6 +709,39 @@ def member_photo(id):
     log_action('member_photo', f'Member {id} photo updated')
     flash('Photo saved.', 'success')
     return redirect(url_for('member_view', id=id))
+
+
+@app.route('/member-photo/<path:filename>')
+@login_required
+def member_photo_file(filename):
+    """Serve a member photo only to users who may see that member."""
+    m = _PHOTO_FILENAME_RE.match(filename)
+    if not m:
+        abort(404)
+    if not can_access('member', m.group(1)):
+        return deny_access('member', m.group(1))
+    resp = send_from_directory(
+        os.path.join(app.root_path, 'static', 'member_photos'), filename)
+    resp.headers['Cache-Control'] = 'private, max-age=300'
+    resp.headers['X-Content-Type-Options'] = 'nosniff'
+    return resp
+
+
+@app.route('/member-file/<path:filename>')
+@login_required
+def member_file(filename):
+    """Serve a member document only to users who may see that member."""
+    filename = filename.replace('\\', '/')
+    m = _DOC_RELATIVE_RE.match(filename)
+    if not m or '..' in filename.split('/'):
+        abort(404)
+    if not can_access('member', m.group(1)):
+        return deny_access('member', m.group(1))
+    resp = send_from_directory(os.path.join(app.root_path, 'static'), filename,
+                               as_attachment=True)
+    resp.headers['Cache-Control'] = 'private, no-store'
+    resp.headers['X-Content-Type-Options'] = 'nosniff'
+    return resp
 
 
 # ── Programs ──────────────────────────────────────────────────────────────────

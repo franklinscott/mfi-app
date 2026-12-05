@@ -10,9 +10,10 @@ from decimal import Decimal
 import logging
 import hashlib
 import json
+import re
 
 # Import configuration and utilities
-from config import get_config
+from config import get_config, is_loopback_host
 from logger_config import get_logger
 from db import (
     get_db, _open_connection, rows, row, scalar, execute, insert, db_transaction,
@@ -38,6 +39,12 @@ config = get_config()
 app.config.from_object(config)
 app.secret_key = config.FLASK_SECRET_KEY
 csrf = CSRFProtect(app)
+
+if getattr(config, 'TRUST_PROXY_HEADERS', False):
+    # Behind Caddy/nginx: use the proxy's client IP and scheme. Never enable
+    # when the app is reachable directly, or clients can spoof these headers.
+    from werkzeug.middleware.proxy_fix import ProxyFix
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
 
 @app.errorhandler(RequestEntityTooLarge)
@@ -119,10 +126,11 @@ def manifest():
 def healthz():
     """Lightweight health check for desktop shortcuts, LAN checks, and monitors."""
     try:
-        db_name = scalar("SELECT DB_NAME()")
-        return jsonify(status='ok', database=db_name, time=datetime.now(timezone.utc).isoformat())
+        scalar("SELECT 1")
+        return jsonify(status='ok', database='ok', time=datetime.now(timezone.utc).isoformat())
     except Exception as e:
-        return jsonify(status='error', error=str(e)), 503
+        logger.error(f"Health check failed: {str(e)}")
+        return jsonify(status='error', error='database unavailable'), 503
 
 
 @app.after_request
@@ -171,7 +179,8 @@ __all__ = ['app', 'row', 'rows', 'scalar', 'execute', 'insert', 'db_transaction'
            '_insert_c', '_execute_c', 'log_action', 'login_required', 'admin_required',
            'manager_required', 'accountant_required', 'cash_ops_required', 'role_required',
            'my_officer_id', '_apply_loan_repayment', '_auto_post',
-           'is_accounting_period_locked', 'request_or_consume_approval',
+           'is_accounting_period_locked', 'assert_period_open', 'period_lock_state',
+           'PeriodLockedError', 'request_or_consume_approval',
            'current_company_id', 'tenant_filter',
            'add_months', 'DAYS', 'MONTHS', 'fmt_currency', 'fmt_date', 'get_db',
            'get_company_settings', 'DatabaseError', 'LoanPaymentError',
@@ -473,6 +482,7 @@ def _ensure_schema():
         IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name='fee_transactions')
         CREATE TABLE fee_transactions (
             id INT IDENTITY PRIMARY KEY,
+            company_id INT NOT NULL DEFAULT 1,
             member_id INT NOT NULL REFERENCES members(id),
             loan_id INT NULL REFERENCES loan_accounts(id),
             fee_type NVARCHAR(20) NOT NULL,
@@ -764,6 +774,7 @@ def _ensure_schema():
         IF NOT EXISTS (SELECT 1 FROM sys.objects WHERE object_id=OBJECT_ID('business_entities') AND type='U')
         CREATE TABLE business_entities (
             id            INT IDENTITY PRIMARY KEY,
+            company_id    INT            NOT NULL DEFAULT 1,
             name          NVARCHAR(200)  NOT NULL,
             entity_type   NVARCHAR(30)   NOT NULL DEFAULT 'OTHER',
             account_number NVARCHAR(100) NULL,
@@ -1078,6 +1089,116 @@ def _ensure_schema():
         JOIN programs p ON p.id = sa.program_id
         WHERE p.type = 'SECURITY' AND sa.minimum_deposit > 0
         """,
+        # Locked accounting periods are enforced by the database itself, so no
+        # code path (auto-post, manual journal, import, script) can add, change
+        # or delete GL rows dated inside a locked period. Reversal metadata on
+        # an old entry may still be updated; its entry_date may not.
+        """
+        IF COL_LENGTH('accounting_periods','company_id') IS NULL
+            ALTER TABLE accounting_periods ADD company_id INT NOT NULL DEFAULT 1;
+        IF COL_LENGTH('journal_entries','company_id') IS NULL
+            ALTER TABLE journal_entries ADD company_id INT NOT NULL DEFAULT 1;
+        """,
+        """
+        IF OBJECT_ID('trg_journal_entries_period_lock','TR') IS NULL
+            EXEC('CREATE TRIGGER trg_journal_entries_period_lock ON journal_entries AFTER INSERT AS BEGIN SET NOCOUNT ON; END');
+        EXEC('ALTER TRIGGER trg_journal_entries_period_lock ON journal_entries
+        AFTER INSERT, UPDATE, DELETE
+        AS
+        BEGIN
+            SET NOCOUNT ON;
+            IF EXISTS (
+                SELECT 1 FROM inserted i
+                LEFT JOIN deleted d ON d.id = i.id
+                JOIN accounting_periods ap ON ap.status = ''LOCKED'' AND ap.company_id = i.company_id
+                     AND CAST(i.entry_date AS DATE) BETWEEN ap.start_date AND ap.end_date
+                WHERE d.id IS NULL OR d.entry_date <> i.entry_date
+            ) OR EXISTS (
+                SELECT 1 FROM deleted d
+                LEFT JOIN inserted i ON i.id = d.id
+                JOIN accounting_periods ap ON ap.status = ''LOCKED'' AND ap.company_id = d.company_id
+                     AND CAST(d.entry_date AS DATE) BETWEEN ap.start_date AND ap.end_date
+                WHERE i.id IS NULL OR d.entry_date <> i.entry_date
+            )
+                THROW 51000, ''Posting blocked: the journal date is inside a locked accounting period.'', 1;
+        END');
+        """,
+        """
+        IF OBJECT_ID('trg_journal_lines_period_lock','TR') IS NULL
+            EXEC('CREATE TRIGGER trg_journal_lines_period_lock ON journal_lines AFTER INSERT AS BEGIN SET NOCOUNT ON; END');
+        EXEC('ALTER TRIGGER trg_journal_lines_period_lock ON journal_lines
+        AFTER INSERT, UPDATE, DELETE
+        AS
+        BEGIN
+            SET NOCOUNT ON;
+            IF EXISTS (
+                SELECT 1
+                FROM (SELECT entry_id FROM inserted UNION SELECT entry_id FROM deleted) x
+                JOIN journal_entries je ON je.id = x.entry_id
+                JOIN accounting_periods ap ON ap.status = ''LOCKED'' AND ap.company_id = je.company_id
+                     AND CAST(je.entry_date AS DATE) BETWEEN ap.start_date AND ap.end_date
+            )
+                THROW 51001, ''Posting blocked: the journal date is inside a locked accounting period.'', 1;
+        END');
+        """,
+        # ── GL additions (2026-10-30) ─────────────────────────────────────────
+        # Clearing accounts and recoveries income. Existing codes untouched.
+        """
+        IF NOT EXISTS (SELECT 1 FROM gl_accounts WHERE code='2901')
+            INSERT INTO gl_accounts(code,name,type,sort_order)
+            VALUES('2901','Suspense - Unallocated Receipts','LIABILITY',790);
+        IF NOT EXISTS (SELECT 1 FROM gl_accounts WHERE code='2902')
+            INSERT INTO gl_accounts(code,name,type,sort_order)
+            VALUES('2902','Loan Overpayments / Refunds Due','LIABILITY',795);
+        IF NOT EXISTS (SELECT 1 FROM gl_accounts WHERE code='4202')
+            INSERT INTO gl_accounts(code,name,type,sort_order)
+            VALUES('4202','Recoveries on Written-off Loans','INCOME',1110);
+        """,
+        # Sub-ledger tags on journal lines, so every loan / savings account /
+        # member can be traced to its exact GL postings.
+        """
+        IF COL_LENGTH('journal_lines','loan_id') IS NULL
+            ALTER TABLE journal_lines ADD loan_id INT NULL;
+        IF COL_LENGTH('journal_lines','savings_account_id') IS NULL
+            ALTER TABLE journal_lines ADD savings_account_id INT NULL;
+        IF COL_LENGTH('journal_lines','member_id') IS NULL
+            ALTER TABLE journal_lines ADD member_id INT NULL;
+        """,
+        """
+        IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name='ix_journal_lines_loan_id')
+            CREATE INDEX ix_journal_lines_loan_id ON journal_lines(loan_id);
+        IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name='ix_journal_lines_savings_id')
+            CREATE INDEX ix_journal_lines_savings_id ON journal_lines(savings_account_id);
+        IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name='ix_journal_lines_member_id')
+            CREATE INDEX ix_journal_lines_member_id ON journal_lines(member_id);
+        """,
+        # Back-fill tags on existing lines from the posting reference
+        # (LN<loan>, WO<loan>, SAV<account>, MEM<member>). Only untagged lines
+        # in OPEN periods are touched; amounts and accounts are never changed.
+        """
+        UPDATE jl SET
+            loan_id = CASE
+                WHEN je.reference LIKE 'LN[0-9]%' OR je.reference LIKE 'WO[0-9]%'
+                THEN TRY_CAST(SUBSTRING(je.reference, 3,
+                     PATINDEX('%[^0-9]%', SUBSTRING(je.reference, 3, 50) + 'x') - 1) AS INT) END,
+            savings_account_id = CASE
+                WHEN je.reference LIKE 'SAV[0-9]%'
+                THEN TRY_CAST(SUBSTRING(je.reference, 4,
+                     PATINDEX('%[^0-9]%', SUBSTRING(je.reference, 4, 50) + 'x') - 1) AS INT) END,
+            member_id = CASE
+                WHEN je.reference LIKE 'MEM[0-9]%'
+                THEN TRY_CAST(SUBSTRING(je.reference, 4,
+                     PATINDEX('%[^0-9]%', SUBSTRING(je.reference, 4, 50) + 'x') - 1) AS INT) END
+        FROM journal_lines jl
+        JOIN journal_entries je ON je.id = jl.entry_id
+        WHERE jl.loan_id IS NULL AND jl.savings_account_id IS NULL AND jl.member_id IS NULL
+          AND (je.reference LIKE 'LN[0-9]%' OR je.reference LIKE 'WO[0-9]%'
+               OR je.reference LIKE 'SAV[0-9]%' OR je.reference LIKE 'MEM[0-9]%')
+          AND NOT EXISTS (
+              SELECT 1 FROM accounting_periods ap
+              WHERE ap.status = 'LOCKED' AND ap.company_id = je.company_id
+                AND CAST(je.entry_date AS DATE) BETWEEN ap.start_date AND ap.end_date)
+        """,
     ]
 
     try:
@@ -1231,8 +1352,13 @@ def scoped(kind, arg='id'):
     return decorator
 
 
-def is_accounting_period_locked(trans_date):
-    """Return True when trans_date falls inside a locked accounting period."""
+class PeriodLockedError(ValueError):
+    """Raised when a posting date is inside a locked accounting period
+    (or the lock could not be verified)."""
+
+
+def period_lock_state(trans_date):
+    """True = locked, False = open, None = could not be verified."""
     if not trans_date:
         return False
     d = str(trans_date)[:10]
@@ -1241,8 +1367,28 @@ def is_accounting_period_locked(trans_date):
             SELECT TOP 1 id FROM accounting_periods
             WHERE status='LOCKED' AND ? BETWEEN start_date AND end_date
         """, (d,)))
-    except Exception:
-        return False
+    except Exception as e:
+        logger.error(f"Accounting period lock check failed for {d}: {e}")
+        return None
+
+
+def is_accounting_period_locked(trans_date):
+    """Return True when trans_date falls inside a locked accounting period.
+
+    Fails closed: if the lock cannot be verified, the date is treated as
+    locked, so a database problem can never let a posting into a closed month.
+    """
+    return period_lock_state(trans_date) is not False
+
+
+def assert_period_open(trans_date):
+    """Raise PeriodLockedError unless trans_date is in an open period."""
+    state = period_lock_state(trans_date)
+    if state is None:
+        raise PeriodLockedError(
+            f'the accounting period lock for {str(trans_date)[:10]} could not be verified')
+    if state:
+        raise PeriodLockedError(f'{str(trans_date)[:10]} is inside a locked accounting period')
 
 
 def _approval_hash(payload):
@@ -1299,8 +1445,57 @@ class LoanPaymentError(ValueError):
     """Raised when a repayment cannot be applied (bad amount, overpayment)."""
 
 
+_GL_REF_TAG_PATTERNS = (
+    (re.compile(r'^LN(\d+)'), 'loan_id'),
+    (re.compile(r'^WO(\d+)'), 'loan_id'),
+    (re.compile(r'^SAV(\d+)'), 'savings_account_id'),
+    (re.compile(r'^MEM(\d+)'), 'member_id'),
+)
+
+
+def gl_tags_from_reference(reference):
+    """Derive sub-ledger tags from a posting reference.
+
+    LN12-T5 / WO12 -> loan 12, SAV7-T9 -> savings account 7, MEM3 -> member 3.
+    """
+    tags = {'loan_id': None, 'savings_account_id': None, 'member_id': None}
+    ref = str(reference or '').strip().upper()
+    for pattern, key in _GL_REF_TAG_PATTERNS:
+        m = pattern.match(ref)
+        if m:
+            tags[key] = int(m.group(1))
+            break
+    return tags
+
+
+_journal_tag_columns_ready = False
+
+
+def journal_line_tags_supported():
+    """True once the loan_id / savings_account_id / member_id columns exist.
+
+    Checked at run time because migrations run in a background thread; until
+    they finish, postings simply go in without tags instead of failing.
+    """
+    global _journal_tag_columns_ready
+    if _journal_tag_columns_ready:
+        return True
+    try:
+        ok = scalar("""
+            SELECT CASE WHEN COL_LENGTH('journal_lines','loan_id') IS NOT NULL
+                         AND COL_LENGTH('journal_lines','savings_account_id') IS NOT NULL
+                         AND COL_LENGTH('journal_lines','member_id') IS NOT NULL
+                        THEN 1 ELSE 0 END
+        """)
+    except Exception:
+        return False
+    _journal_tag_columns_ready = bool(ok)
+    return _journal_tag_columns_ready
+
+
 def _auto_post(dr_code, cr_code, amount, entry_date, reference, description, conn=None,
-               strict=True, dedupe=False):
+               strict=True, dedupe=False, loan_id=None, savings_account_id=None,
+               member_id=None):
     """Create a balanced double-entry GL posting and return the journal entry id.
 
     strict=True (default): any failure raises and marks the request for rollback,
@@ -1309,11 +1504,15 @@ def _auto_post(dr_code, cr_code, amount, entry_date, reference, description, con
     check (same reference/description/date/amount) silently dropped genuine
     repeat transactions; pass dedupe=True only where the reference is unique
     to one business event and a retry must not double-post.
+
+    Both lines are tagged with loan_id / savings_account_id / member_id, taken
+    from the reference (LN<id>, WO<id>, SAV<id>, MEM<id>) unless passed in.
     """
     try:
         amt = money(amount)
         if amt <= 0:
             return None
+        assert_period_open(entry_date)
         ref = str(reference)[:50]
         memo = str(description)[:299]
         dr = row("SELECT id FROM gl_accounts WHERE code=? AND is_active=1", (dr_code,))
@@ -1335,10 +1534,20 @@ def _auto_post(dr_code, cr_code, amount, entry_date, reference, description, con
         ins = (lambda sql, p: _insert_c(conn, sql, p)) if conn is not None else insert
         eid = ins("INSERT INTO journal_entries(entry_date,reference,description,created_by) VALUES(?,?,?,?)",
                   (entry_date, ref, memo, 'SYSTEM'))
-        ins("INSERT INTO journal_lines(entry_id,account_id,debit,credit,memo) VALUES(?,?,?,?,?)",
-            (eid, dr['id'], amt, 0, memo[:199]))
-        ins("INSERT INTO journal_lines(entry_id,account_id,debit,credit,memo) VALUES(?,?,?,?,?)",
-            (eid, cr['id'], 0, amt, memo[:199]))
+        tags = gl_tags_from_reference(ref)
+        for key, val in (('loan_id', loan_id), ('savings_account_id', savings_account_id),
+                         ('member_id', member_id)):
+            if val is not None:
+                tags[key] = int(val)
+        if journal_line_tags_supported():
+            line_sql = ("INSERT INTO journal_lines(entry_id,account_id,debit,credit,memo,"
+                        "loan_id,savings_account_id,member_id) VALUES(?,?,?,?,?,?,?,?)")
+            extra = (tags['loan_id'], tags['savings_account_id'], tags['member_id'])
+        else:
+            line_sql = "INSERT INTO journal_lines(entry_id,account_id,debit,credit,memo) VALUES(?,?,?,?,?)"
+            extra = ()
+        ins(line_sql, (eid, dr['id'], amt, 0, memo[:199]) + extra)
+        ins(line_sql, (eid, cr['id'], 0, amt, memo[:199]) + extra)
         return eid
     except Exception as e:
         logger.error(f"_auto_post failed ({dr_code}->{cr_code}, {amount}, ref {reference}): {e}")
@@ -1496,6 +1705,11 @@ def forbidden(error):
 @app.before_request
 def before_request():
     logger.debug(f"{request.method} {request.path} from {request.remote_addr}")
+    # Member photos and KYC documents are private. Their files live under
+    # static/ for compatibility, but direct /static access is refused; the
+    # member_photo_file / member_file routes enforce login and portfolio scope.
+    if request.path.startswith(('/static/member_photos/', '/static/member_documents/')):
+        return ('Not found', 404)
     if 'company_id' not in session:
         session['company_id'] = 1
     g.company_id = int(session.get('company_id') or 1)
@@ -1509,9 +1723,15 @@ def before_request():
     if request.method == 'POST' and 'user_id' in session:
         exempt = {'login', 'logout', 'profile', 'admin_backup', 'accounting_periods'}
         if request.endpoint not in exempt:
+            # Early, friendly check on the form's date. The authoritative checks
+            # are in _auto_post and the journal triggers, which cover every path.
             date_keys = ('date','cdate','repay_date','trans_date','ddate','adate','fdate','write_off_date','entry_date','rdate')
             tx_date = next((request.form.get(k) for k in date_keys if request.form.get(k)), None)
-            if tx_date and is_accounting_period_locked(tx_date):
+            state = period_lock_state(tx_date) if tx_date else False
+            if state is None:
+                flash(f'Transaction blocked. The accounting period lock for {str(tx_date)[:10]} could not be verified. Try again or contact the administrator.', 'danger')
+                return redirect(request.referrer or url_for('dashboard'))
+            if state:
                 flash(f'Transaction blocked. {str(tx_date)[:10]} is inside a locked accounting period.', 'danger')
                 return redirect(request.referrer or url_for('dashboard'))
     if session.get('force_password_change'):
@@ -1601,10 +1821,15 @@ except ImportError as e:
 
 
 if __name__ == '__main__':
+    debug = config.DEBUG and is_loopback_host(config.APP_HOST)
+    if config.DEBUG and not debug:
+        logger.error(
+            "SECURITY: debug mode was requested with APP_HOST=%s, which is reachable "
+            "from the network. Starting with the debugger disabled.", config.APP_HOST)
     logger.info(f"Starting application on {config.APP_HOST}:{config.APP_PORT}")
     app.run(
         host=config.APP_HOST,
         port=config.APP_PORT,
-        debug=config.DEBUG,
+        debug=debug,
         ssl_context='adhoc' if config.APP_HTTPS else None,
     )

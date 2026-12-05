@@ -1451,10 +1451,13 @@ def import_backup_discover():
             ftype   = str(f[2]).upper()
             ext     = '.ldf' if ftype == 'L' else '.mdf'
             dest    = f'{log_dir if ftype == "L" else data_dir}\\{temp_db}_{logical}{ext}'
-            moves.append(f"MOVE N'{logical}' TO N'{dest}'")
+            safe_logical = str(logical).replace("'", "''")
+            safe_dest = dest.replace("'", "''")
+            moves.append(f"MOVE N'{safe_logical}' TO N'{safe_dest}'")
 
         move_sql = ', '.join(moves)
-        cur.execute(f"RESTORE DATABASE [{temp_db}] FROM DISK=N'{bak_path}' WITH {move_sql}, REPLACE, RECOVERY")
+        safe_bak = bak_path.replace("'", "''")
+        cur.execute(f"RESTORE DATABASE [{temp_db}] FROM DISK=N'{safe_bak}' WITH {move_sql}, REPLACE, RECOVERY")
         master.close()
 
         # â”€â”€ Discover tables â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

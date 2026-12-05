@@ -244,6 +244,12 @@
   <a href="{{ url_for('accounting_periods') }}" class="nav-link {% if request.endpoint and 'accounting_period' in request.endpoint %}active{% endif %}">
     <i class="bi bi-lock"></i> Period Locks
   </a>
+  <a href="{{ url_for('year_end_close') }}" class="nav-link {% if request.endpoint=='year_end_close' %}active{% endif %}">
+    <i class="bi bi-calendar-check"></i> Year-End Close
+  </a>
+  <a href="{{ url_for('ledger_health') }}" class="nav-link {% if request.endpoint=='ledger_health' %}active{% endif %}">
+    <i class="bi bi-heart-pulse"></i> Ledger Health
+  </a>
   {% endif %}
 
   <div class="nav-label">Reports</div>

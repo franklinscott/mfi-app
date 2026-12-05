@@ -6,6 +6,19 @@ import os
 from werkzeug.utils import secure_filename
 
 
+ALLOWED_DOCUMENT_EXTENSIONS = {
+    'pdf', 'jpg', 'jpeg', 'png', 'doc', 'docx', 'xls', 'xlsx', 'csv', 'txt',
+}
+
+
+def is_allowed_document(filename):
+    """True only for document types the app is willing to store and serve."""
+    name = (filename or '').strip().lower()
+    if '.' not in name:
+        return False
+    return name.rsplit('.', 1)[1] in ALLOWED_DOCUMENT_EXTENSIONS
+
+
 def _member_score(member_id):
     loans = rows("SELECT * FROM loan_accounts WHERE member_id=? ORDER BY disbursed_date", (member_id,))
     schedules = rows("""
@@ -323,9 +336,12 @@ def member_documents(id):
             flash('Select a document to upload.', 'danger')
             return redirect(url_for('member_documents', id=id))
         doc_type = request.form.get('doc_type', 'OTHER')
-        folder = os.path.join('static', 'member_documents', str(id))
-        os.makedirs(folder, exist_ok=True)
         original = secure_filename(f.filename)
+        if not is_allowed_document(f.filename) or not original:
+            flash('That file type is not allowed. Upload a PDF, image, Word, Excel, CSV, or text file.', 'danger')
+            return redirect(url_for('member_documents', id=id))
+        folder = os.path.join(app.root_path, 'static', 'member_documents', str(id))
+        os.makedirs(folder, exist_ok=True)
         stamp = datetime.now().strftime('%Y%m%d%H%M%S')
         stored = f'{stamp}_{original}'
         f.save(os.path.join(folder, stored))

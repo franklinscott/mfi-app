@@ -129,7 +129,27 @@ This will:
 1. Create the MFI database
 2. Create all required tables
 3. Seed default data (programs, accounts, admin user)
-4. Default admin credentials: `admin` / `admin123`
+4. Default admin credentials: `admin` / `admin123` (you must change it at first login)
+
+### Forgotten Admin Password
+
+Passwords are stored as one-way hashes and cannot be recovered, but they can be
+reset on the server. The reset also clears lockouts and requires a change at
+next login:
+
+```bash
+# See which accounts exist and which still use the default admin123
+reset_password.bat --list
+
+# Set a random temporary password (printed once) for the admin account
+reset_password.bat admin --generate
+
+# Other company database
+reset_password.bat admin --generate --env-file companies/blissone/.env.cloud
+```
+
+Use `--activate` if the account was deactivated. The same options work without
+the `.bat` wrapper: `python reset_user_password.py --help`.
 
 ### Step 6: Verify Setup
 
@@ -152,6 +172,8 @@ The application uses environment variables defined in `.env`. Key variables:
 | `FLASK_SECRET_KEY` | `dev-secret-key` | Flask session secret (change in production) |
 | `FLASK_ENV` | `development` | Environment (development/production/testing) |
 | `FLASK_DEBUG` | `False` | Enable Flask debug mode |
+| `SESSION_LIFETIME_MINUTES` | `60` | Idle minutes before the user must log in again |
+| `TRUST_PROXY_HEADERS` | `False` | Trust `X-Forwarded-*` (only behind Caddy/nginx) |
 | `LOG_LEVEL` | `INFO` | Logging level (DEBUG/INFO/WARNING/ERROR) |
 | `LOG_FILE` | `logs/mfi_app.log` | Log file path |
 | `APP_HOST` | `0.0.0.0` | Server host |
@@ -173,6 +195,21 @@ For production deployment:
 
 ## Running the Application
 
+### Office LAN (recommended)
+
+```bat
+start_office_server.bat
+```
+
+This runs Waitress in production mode (no Flask debugger, no auto-reload).
+`start.bat` does the same. The app will start on `http://localhost:5000`.
+
+For phone camera capture over HTTPS:
+
+```bat
+start_phone_https.bat
+```
+
 ### Development Mode
 
 ```bash
@@ -181,11 +218,17 @@ python run.py
 
 Or with the batch script:
 
-```bash
+```bat
 run.bat
 ```
 
-The app will start on `http://localhost:5000`
+If `APP_HOST` is not loopback (`127.0.0.1`/`localhost`), the launcher
+automatically disables Flask debug mode, because the interactive debugger
+would otherwise be reachable from the network.
+
+Environment variables set by a `.bat` launcher or by the OS take precedence
+over `.env`. Set `MFI_ENV_OVERRIDE=true` only if you deliberately want the
+file to win.
 
 ### Production Mode
 
@@ -193,6 +236,9 @@ The app will start on `http://localhost:5000`
 set FLASK_ENV=production
 gunicorn -w 4 -b 0.0.0.0:5000 app:app
 ```
+
+Production refuses to start if `FLASK_SECRET_KEY` is empty or still the
+development default.
 
 ## Architecture
 
@@ -240,8 +286,9 @@ mfi_app/
 - Centralized settings management
 
 **db.py**
-- Database connection pooling
+- Per-request database connection with retry on transient timeouts
 - Query helpers (rows, row, scalar, execute, insert)
+- Request-level unit of work so sub-ledger and GL changes commit atomically
 - Transaction management with automatic rollback
 - Comprehensive error handling and logging
 
@@ -395,6 +442,17 @@ def test_add_months():
 - opened_by, closed_by (VARCHAR)
 
 See `setup_db.py` for complete schema.
+
+### Existing databases (indexes)
+
+New databases get the performance indexes automatically. For a database that
+was created before 2026-12, run once during a quiet period:
+
+```bat
+apply_indexes.bat
+```
+
+It is idempotent and only adds missing indexes.
 
 ## Troubleshooting
 

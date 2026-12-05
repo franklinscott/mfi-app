@@ -96,7 +96,7 @@
             {% if net_income != 0 %}
             <tr class="table-info">
               <td class="ps-3 text-muted small">—</td>
-              <td class="small">Current Year Net Income</td>
+              <td class="small">Net Income not yet closed to Retained Earnings</td>
               <td class="text-end small {% if net_income < 0 %}text-danger{% endif %}">{{ net_income | currency }}</td>
             </tr>
             {% endif %}

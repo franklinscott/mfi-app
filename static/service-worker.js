@@ -1,7 +1,7 @@
-const CACHE_NAME = 'mfi-static-v1';
+const CACHE_NAME = 'mfi-static-v2';
 const STATIC_ASSETS = [
   '/static/offline.html',
-  '/static/manifest.webmanifest',
+  '/manifest.webmanifest',
   '/static/img/app-icon.svg',
   '/static/css/bootstrap.min.css',
   '/static/css/bootstrap-icons.min.css',

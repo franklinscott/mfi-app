@@ -421,6 +421,52 @@ BEGIN
     RAISERROR('Audit log is append-only.', 16, 1);
     ROLLBACK TRANSACTION;
 END;
+
+CREATE INDEX IX_members_group_status ON members(group_id, status) INCLUDE (name, passbook_no);
+
+CREATE INDEX IX_groups_officer_status ON groups(program_officer_id, status);
+
+CREATE INDEX IX_loan_accounts_member_status ON loan_accounts(member_id, status);
+
+CREATE INDEX IX_loan_accounts_group_status ON loan_accounts(group_id, status);
+
+CREATE INDEX IX_loan_accounts_status_disbursed ON loan_accounts(status, disbursed_date);
+
+CREATE INDEX IX_loan_schedule_loan_due ON loan_schedule(loan_id, due_date);
+
+CREATE INDEX IX_loan_schedule_due_status ON loan_schedule(due_date, status) INCLUDE (installment_amount, paid_amount, loan_id);
+
+CREATE INDEX IX_loan_transactions_loan_date ON loan_transactions(loan_id, trans_date);
+
+CREATE INDEX IX_loan_transactions_date ON loan_transactions(trans_date) INCLUDE (loan_id, credit, debit);
+
+CREATE INDEX IX_savings_accounts_member_status ON savings_accounts(member_id, status);
+
+CREATE INDEX IX_savings_transactions_account_date ON savings_transactions(account_id, trans_date);
+
+CREATE INDEX IX_savings_transactions_date ON savings_transactions(trans_date) INCLUDE (account_id, credit, debit);
+
+CREATE INDEX IX_group_fund_transactions_group_date ON group_fund_transactions(group_id, trans_date);
+
+CREATE INDEX IX_group_fund_transactions_date ON group_fund_transactions(trans_date);
+
+CREATE INDEX IX_journal_entries_date ON journal_entries(entry_date);
+
+CREATE INDEX IX_journal_entries_reference ON journal_entries(reference);
+
+CREATE INDEX IX_journal_lines_entry ON journal_lines(entry_id);
+
+CREATE INDEX IX_journal_lines_account ON journal_lines(account_id);
+
+CREATE INDEX IX_audit_log_created ON audit_log(created_at);
+
+CREATE INDEX IX_approval_requests_status ON approval_requests(status);
+
+CREATE INDEX IX_member_documents_member ON member_documents(member_id);
+
+CREATE INDEX IX_collection_batches_date ON collection_batches(collection_date);
+
+CREATE INDEX IX_working_days_status ON working_days(status);
 """
 
 SEED = [

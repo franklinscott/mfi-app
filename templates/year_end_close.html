@@ -1,0 +1,100 @@
+{% extends 'base.html' %}
+{% block title %}Year-End Close{% endblock %}
+{% block page_title %}Year-End Close{% endblock %}
+
+{% block content %}
+<div class="alert alert-light border small">
+  <i class="bi bi-info-circle me-1"></i>
+  Closing a year posts one journal entry dated 31 December that brings every income and expense
+  account for that year to zero and moves the net profit or loss into
+  <strong>{{ re_code }} Retained Earnings</strong>. The Income Statement still shows the year's real figures.
+  To undo a close, reverse its <code>YECLOSE-</code> entry under Journal Entries. Closing needs a second
+  manager/admin to approve it.
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-5">
+    <div class="card">
+      <div class="card-header bg-white fw-semibold py-3">Years</div>
+      <div class="card-body p-0">
+        <table class="table table-sm mb-0">
+          <thead class="table-light">
+            <tr><th class="ps-3">Year</th><th class="text-end">Net profit / (loss)</th><th class="pe-3">Status</th></tr>
+          </thead>
+          <tbody>
+            {% for s in summaries %}
+            <tr class="{% if selected and s.yr == selected.yr %}table-active{% endif %}">
+              <td class="ps-3"><a href="{{ url_for('year_end_close', year=s.yr) }}">{{ s.yr }}</a></td>
+              <td class="text-end {% if s.net < 0 %}text-danger{% endif %}">{{ s.net | currency }}</td>
+              <td class="pe-3">
+                {% if s.close_entry %}<span class="badge bg-success">Closed</span>
+                {% elif not s.year_ended %}<span class="badge bg-secondary">In progress</span>
+                {% else %}<span class="badge bg-warning text-dark">Not closed</span>{% endif %}
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="3" class="text-center text-muted py-3">No income or expense postings yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-7">
+    {% if selected %}
+    <div class="card">
+      <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+        <span class="fw-semibold">{{ selected.yr }} closing entry preview</span>
+        {% if selected.close_entry %}
+          <span class="small text-muted">Closed by {{ selected.close_entry.created_by }} (journal #{{ selected.close_entry.id }})</span>
+        {% endif %}
+      </div>
+      <div class="card-body p-0">
+        <table class="table table-sm mb-0">
+          <thead class="table-light">
+            <tr><th class="ps-3">Code</th><th>Account</th><th class="text-end">Year balance</th>
+                <th class="text-end">Debit</th><th class="text-end pe-3">Credit</th></tr>
+          </thead>
+          <tbody>
+            {% for l in lines %}
+            <tr>
+              <td class="ps-3"><code>{{ l.code }}</code></td>
+              <td>{{ l.name }} <span class="badge bg-light text-dark border">{{ l.type }}</span></td>
+              <td class="text-end">{{ l.amount | currency }}</td>
+              <td class="text-end">{% if l.net_debit < 0 %}{{ (-l.net_debit) | currency }}{% endif %}</td>
+              <td class="text-end pe-3">{% if l.net_debit > 0 %}{{ l.net_debit | currency }}{% endif %}</td>
+            </tr>
+            {% endfor %}
+            <tr class="fw-semibold table-light">
+              <td class="ps-3"><code>{{ re_code }}</code></td>
+              <td>Retained Earnings</td>
+              <td></td>
+              <td class="text-end">{% if selected.net < 0 %}{{ (-selected.net) | currency }}{% endif %}</td>
+              <td class="text-end pe-3">{% if selected.net > 0 %}{{ selected.net | currency }}{% endif %}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="card-footer bg-white d-flex justify-content-between align-items-center">
+        <span class="small">
+          Net {{ 'profit' if selected.net >= 0 else 'loss' }}:
+          <strong class="{% if selected.net < 0 %}text-danger{% endif %}">{{ selected.net | currency }}</strong>
+        </span>
+        {% if selected.close_entry %}
+          <span class="text-success small"><i class="bi bi-check-circle me-1"></i>Already closed</span>
+        {% elif not selected.year_ended %}
+          <span class="text-muted small">Can be closed from 1 January {{ selected.yr + 1 }}</span>
+        {% else %}
+          <form method="post" onsubmit="return confirm('Close {{ selected.yr }} to Retained Earnings?');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="year" value="{{ selected.yr }}">
+            <button class="btn btn-sm btn-primary"><i class="bi bi-lock me-1"></i>Close {{ selected.yr }}</button>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

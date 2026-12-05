@@ -6,6 +6,9 @@ from validators import validate_password_strength, ValidationError
 from collections import defaultdict
 from time import time
 from urllib.parse import urlparse, urljoin
+import logging
+
+logger = logging.getLogger(__name__)
 
 # In-memory login rate limiter: ip → list of failure timestamps
 _fail_log = defaultdict(list)
@@ -50,8 +53,9 @@ def login():
         password = request.form.get('password', '')
         try:
             u = row("SELECT * FROM users WHERE username=? AND is_active=1", (username,))
-        except Exception as e:
-            flash(f'Database connection failed. Check that SQL Server is running and the app database is reachable. Details: {str(e)[:180]}', 'danger')
+        except Exception:
+            logger.exception('Login failed: database unavailable')
+            flash('The system is temporarily unavailable. Please try again in a moment or contact the administrator.', 'danger')
             return render_template('login.html'), 503
         if u and u.get('locked_until') and u['locked_until'] > datetime.now():
             flash(f'Account is locked until {u["locked_until"]}. Ask an administrator to reset the password if urgent.', 'danger')

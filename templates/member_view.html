@@ -38,7 +38,7 @@
     <div class="border rounded overflow-hidden bg-light d-flex align-items-center justify-content-center"
          style="width:140px;height:160px;">
       {% if m.photo %}
-      <img src="{{ url_for('static', filename='member_photos/' + m.photo) }}"
+      <img src="{{ url_for('member_photo_file', filename=m.photo) }}"
            style="width:140px;height:160px;object-fit:cover;">
       {% else %}
       <i class="bi bi-person-bounding-box text-secondary" style="font-size:4rem;"></i>

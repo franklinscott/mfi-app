@@ -75,12 +75,22 @@ def main() -> int:
         else:
             raise
 
+    # BACKUP sends progress messages; drain them so the statement runs to
+    # completion. Exiting with the statement still in flight aborts the
+    # backup server-side and deletes the partial file.
+    while cur.nextset():
+        pass
+
+    if not backup_path.exists() or backup_path.stat().st_size == 0:
+        raise SystemExit(f"Backup reported success but no file exists at {backup_path}")
     print(f"Backup created successfully: {backup_path}")
 
     # Optional verification
     if args.verify:
         print("Verifying backup integrity...")
         cur.execute(f"RESTORE VERIFYONLY FROM DISK = N'{safe_backup_path}' WITH CHECKSUM")
+        while cur.nextset():
+            pass
         print("Backup verified successfully.")
 
     # Retention cleanup

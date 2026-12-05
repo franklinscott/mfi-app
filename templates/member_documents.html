@@ -65,7 +65,7 @@
             <tr>
               <td class="ps-3">{{ d.uploaded_at | date_fmt }}</td>
               <td>{{ d.doc_type.replace('_',' ').title() }}</td>
-              <td><a href="{{ url_for('static', filename=d.file_name) }}" target="_blank">{{ d.original_name }}</a></td>
+              <td><a href="{{ url_for('member_file', filename=d.file_name) }}" target="_blank" rel="noopener">{{ d.original_name }}</a></td>
               <td>{% if d.loan_id %}#{{ d.loan_id }}{% else %}-{% endif %}</td>
               <td class="pe-3">{{ d.uploaded_by }}</td>
             </tr>

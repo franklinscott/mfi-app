@@ -316,7 +316,9 @@ def admin_backup():
     try:
         with get_db() as c:
             c.autocommit = True
-            c.execute(f"BACKUP DATABASE [{db_name}] TO DISK = N'{backup_path}' WITH FORMAT, INIT, NAME = N'{db_name} Full Backup'")
+            safe_db = db_name.replace(']', ']]')
+            safe_path = backup_path.replace("'", "''")
+            c.execute(f"BACKUP DATABASE [{safe_db}] TO DISK = N'{safe_path}' WITH FORMAT, INIT, NAME = N'{safe_db} Full Backup'")
         flash(f'Backup created: backups/{db_name}_{timestamp}.bak', 'success')
     except Exception as e:
         flash(f'Backup failed: {e}', 'danger')

@@ -134,6 +134,12 @@ def main() -> int:
             stmt = stmt.strip()
             if stmt:
                 cur.execute(stmt)
+        # Tenant tables default company_id=1, so the company row must exist
+        # before the seed rows that reference it.
+        cur.execute(
+            "INSERT INTO companies(company_code,company_name,database_name) VALUES(?,?,?)",
+            (company_code, args.name, database)
+        )
         for sql, seed_rows in setup_db.SEED:
             for params in seed_rows:
                 cur.execute(sql, params)

@@ -1,5 +1,6 @@
 @echo off
 cd /d "%~dp0"
+set FLASK_ENV=production
 set APP_HOST=0.0.0.0
 set APP_PORT=5000
 set APP_HTTPS=False

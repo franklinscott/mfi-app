@@ -51,7 +51,7 @@
           </td>
           <td>
             {% if m.photo %}
-            <img src="{{ url_for('static', filename='member_photos/' + m.photo) }}"
+            <img src="{{ url_for('member_photo_file', filename=m.photo) }}"
                  style="width:28px;height:28px;border-radius:50%;object-fit:cover;" class="me-1">
             {% endif %}
             {{ m.name }}

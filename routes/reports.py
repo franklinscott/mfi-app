@@ -318,7 +318,7 @@ def report_daily_profit():
 
     income_rows = rows("""
         SELECT a.code, a.name,
-               ISNULL(SUM(CASE WHEN je.entry_date=? THEN jl.credit - jl.debit ELSE 0 END), 0) AS amount
+               ISNULL(SUM(CASE WHEN je.entry_date=? AND ISNULL(je.reference,'') NOT LIKE '%YECLOSE-%' THEN jl.credit - jl.debit ELSE 0 END), 0) AS amount
         FROM gl_accounts a
         LEFT JOIN journal_lines jl ON jl.account_id=a.id
         LEFT JOIN journal_entries je ON je.id=jl.entry_id
@@ -328,7 +328,7 @@ def report_daily_profit():
     """, (rdate,))
     expense_rows = rows("""
         SELECT a.code, a.name,
-               ISNULL(SUM(CASE WHEN je.entry_date=? THEN jl.debit - jl.credit ELSE 0 END), 0) AS amount
+               ISNULL(SUM(CASE WHEN je.entry_date=? AND ISNULL(je.reference,'') NOT LIKE '%YECLOSE-%' THEN jl.debit - jl.credit ELSE 0 END), 0) AS amount
         FROM gl_accounts a
         LEFT JOIN journal_lines jl ON jl.account_id=a.id
         LEFT JOIN journal_entries je ON je.id=jl.entry_id
@@ -945,9 +945,12 @@ def report_sustainability():
         SELECT a.code, a.name,
                ISNULL(SUM(jl.credit - jl.debit), 0) AS amount
         FROM gl_accounts a
-        LEFT JOIN journal_lines jl ON jl.account_id=a.id
-        LEFT JOIN journal_entries je ON je.id=jl.entry_id
-            AND je.entry_date BETWEEN ? AND ?
+        LEFT JOIN (journal_lines jl
+            JOIN journal_entries je ON je.id=jl.entry_id
+                AND je.entry_date BETWEEN ? AND ?
+                AND ISNULL(je.reference,'') NOT LIKE 'YECLOSE-%'
+                AND ISNULL(je.reference,'') NOT LIKE 'REV-YECLOSE-%')
+            ON jl.account_id=a.id
         WHERE a.type='INCOME' AND a.is_active=1
         GROUP BY a.code, a.name ORDER BY a.code
     """, (from_date, to_date))
@@ -956,9 +959,12 @@ def report_sustainability():
         SELECT a.code, a.name,
                ISNULL(SUM(jl.debit - jl.credit), 0) AS amount
         FROM gl_accounts a
-        LEFT JOIN journal_lines jl ON jl.account_id=a.id
-        LEFT JOIN journal_entries je ON je.id=jl.entry_id
-            AND je.entry_date BETWEEN ? AND ?
+        LEFT JOIN (journal_lines jl
+            JOIN journal_entries je ON je.id=jl.entry_id
+                AND je.entry_date BETWEEN ? AND ?
+                AND ISNULL(je.reference,'') NOT LIKE 'YECLOSE-%'
+                AND ISNULL(je.reference,'') NOT LIKE 'REV-YECLOSE-%')
+            ON jl.account_id=a.id
         WHERE a.type='EXPENSE' AND a.is_active=1
         GROUP BY a.code, a.name ORDER BY a.code
     """, (from_date, to_date))
@@ -1044,8 +1050,10 @@ def report_alm():
             SELECT a.code, a.name, a.sort_order,
                    ISNULL({expr}, 0) AS balance
             FROM gl_accounts a
-            LEFT JOIN journal_lines jl ON jl.account_id=a.id
-            LEFT JOIN journal_entries je ON je.id=jl.entry_id AND je.entry_date <= ?
+            LEFT JOIN (journal_lines jl
+                JOIN journal_entries je ON je.id=jl.entry_id
+                    AND je.entry_date <= ?)
+                ON jl.account_id=a.id
             WHERE a.type=? AND a.is_active=1
             GROUP BY a.code, a.name, a.sort_order ORDER BY a.sort_order
         """, (as_of, acct_type))

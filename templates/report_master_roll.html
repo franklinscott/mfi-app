@@ -93,7 +93,7 @@
         <td class="text-center text-muted">{{ loop.index }}</td>
         <td class="text-center py-1">
           {% if r.photo %}
-          <img src="{{ url_for('static', filename='member_photos/' + r.photo) }}"
+          <img src="{{ url_for('member_photo_file', filename=r.photo) }}"
                style="width:38px;height:38px;border-radius:4px;object-fit:cover;border:1px solid #dee2e6;"
                title="{{ r.member_name }}">
           {% else %}
